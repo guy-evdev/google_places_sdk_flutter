@@ -59,7 +59,7 @@ const _query = QuerySuggestion(
 
 /// Answers searches with [answer]; place details never arrive, so a picked
 /// place stays in selection loading. Photos fail at once.
-class _Backend implements PlacesBackend {
+final class _Backend extends PlacesBackend {
   _Answer answer = _Answer.results;
 
   Future<List<T>> _reply<T>(List<T> results) => switch (answer) {
@@ -100,8 +100,6 @@ class _Backend implements PlacesBackend {
   Future<void> close() async {}
 
   // Nothing else is reached; fetchPhotoMedia fails at once.
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 /// An app on [locale] — material_ui, or a [legacyHost] on

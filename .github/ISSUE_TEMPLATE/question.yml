@@ -1,0 +1,21 @@
+name: Question
+description: Ask how to use the package.
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the [README](https://github.com/guy-evdev/google_places_sdk_flutter#readme)
+        and the `doc/` guides first. **Never paste an API key**; redact it.
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+      description: What are you trying to do, and what have you tried?
+    validations:
+      required: true
+  - type: input
+    id: package_version
+    attributes:
+      label: Package version
+      placeholder: "0.8.0"

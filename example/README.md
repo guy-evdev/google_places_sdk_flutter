@@ -6,7 +6,8 @@ coordinates and parsed address a pick returns, place photos, time-zone lookups,
 suggestion distances, custom suggestion rows, a right-to-left UI, and paged
 Text Search.
 
-As of package version `0.8.0` the app shows the Places widgets in the app's language.
+As of package version `0.9.0` it also shows restricted-key identity, results in the app's language, and
+the "Google Maps" attribution. Since `0.8.0` the Places widgets follow the app's language.
 Since `0.7.0` it is built on [`material_ui`](https://pub.dev/packages/material_ui) rather than
 `package:flutter/material.dart`, and its localization delegates come from
 `GlobalMaterialLocalizations.delegates`. It requires Flutter `>=3.44.0` and Dart `>=3.12.0`.
@@ -31,16 +32,25 @@ should obtain a short-lived user/app token at runtime. The proxy must verify it
 and add the Google credential server-side. See the package
 [security and transport guide](../doc/security_and_transports.md).
 
+The key path sends `PlacesApplicationIdentity.app` for `com.example.example`:
+on iOS it is the bundle identifier, and on Android it is sent when you also pass
+`--dart-define=ANDROID_CERT_SHA1=AA:BB:…` (your signing certificate's SHA-1).
+Web and desktop send nothing. With a key set, **Search with the key directly** shows the
+no-client form: `apiKey:` plus `applicationIdentity:` on the overlay, with no `client:`. A pick shows the place's business status and, when
+the place has them, whether it is open now and when it next opens. The example's
+tests drive the app through `PlacesClient.custom` with a `PlacesTransport`. Place
+results follow the demo language picker through the app's locale.
+
 ## Using the demo
 
 The main page starts with a compact summary of the active options. Select
 **Configuration** to change the language, autocomplete widget, or Text Search
-mode. The language sets the app's `MaterialApp.locale`; the Places widgets get
+mode. The language sets the app's `MaterialApp.locale`. The Places widgets get
 no translations from the app (`strings:` carries only the demo's units and hint
 override) and follow it by themselves, in all eight bundled languages and RTL
 for Hebrew and Arabic. **Override the search hint** passes
 `PlacesStrings(searchHint: ...)`: that one string changes, the rest still follow
-the language. Apply commits the draft; Cancel or dismissing the sheet leaves the
+the language. Apply commits the draft, and Cancel or dismissing the sheet leaves the
 active demo unchanged.
 
 Enter any query in **Text Search** and press Search. Single-page mode uses
@@ -78,12 +88,12 @@ in every mode, and under an inline field shows the field controller's `status`
 
 **Show distance from an origin** sends `origin` with each autocomplete request,
 so Google returns a distance for every suggestion and the widget renders it. The
-demo uses a fixed coordinate to avoid a location permission; a real app would
+demo uses a fixed coordinate to avoid a location permission, while a real app would
 pass the device's current position. **Distance units** sets
-`PlacesStrings.distanceUnits` (kilometres or miles); Automatic follows the
+`PlacesStrings.distanceUnits` (kilometres or miles), and Automatic follows the
 device's region.
 
-Paged Text Search uses the package's HTTP/proxy route on web; see the package
+Paged Text Search uses the package's HTTP/proxy route on web. See the package
 [0.6.0 extended release notes](../doc/whats_new_0_6_0.md) for the transport
 note.
 
@@ -96,7 +106,9 @@ station data. These fields are opt-in so applications can keep their own field
 masks and billing payloads narrow.
 
 After a place is selected, the app also confirms that
-`PlaceSelection.sessionToken` was preserved. It intentionally does not display
+`PlaceSelection.sessionToken` was preserved. Its details fields leave out the
+fields Maps JavaScript lacks, such as `googleMapsTypeLabel`, because on web one of
+them sends the details over HTTP, outside the billing session. It intentionally does not display
 the token value. The package widgets manage selection and abandonment cleanup
 automatically.
 

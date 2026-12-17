@@ -1,0 +1,22 @@
+name: Feature request
+description: Suggest something the package could do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the goal and what is hard or impossible today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like to write?
+      description: Sketch the code you would want to use, if you can.
+      render: dart
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What do you do now?
+      description: Your current workaround, if any.

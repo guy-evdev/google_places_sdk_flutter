@@ -1,3 +1,19 @@
+## 0.9.0
+
+**New:**
+
+* `applicationIdentity:` next to `apiKey:`: a key restricted to your Android or iOS app works without building a client.
+* With `languageCode` unset, the widgets ask Google for results in the app's language, region included, on every platform.
+* Screen readers announce when suggestions arrive.
+
+**Compatibility:**
+
+* Results follow the app's language: web no longer uses the browser's, and other platforms no longer default to English.
+* The dialog's backdrop is lighter on Material 3. Set `DialogTheme.barrierColor` for the old look.
+* On web, requests for the seven REST-only fields go straight to HTTP and follow `PlacesWebFallbackPolicy`.
+
+See [What's new in 0.9.0](doc/whats_new_0_9_0.md) for details and examples.
+
 ## 0.8.0
 
 ### November 10, 2026

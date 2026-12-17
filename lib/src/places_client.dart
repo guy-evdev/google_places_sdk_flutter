@@ -1,10 +1,11 @@
 import 'package:http/http.dart' as http;
 
-import 'internal/backend.dart';
 import 'internal/create_backend.dart';
+import 'internal/fake_places_transport.dart';
 import 'models/place_models.dart';
 import 'places_cancellation_token.dart';
 import 'places_client_options.dart';
+import 'places_transport.dart';
 
 /// Cross-platform client for Google Places API (New).
 ///
@@ -18,6 +19,9 @@ import 'places_client_options.dart';
 ///   const AutocompleteRequest(input: 'coffee'),
 /// );
 /// ```
+///
+/// For tests, [PlacesClient.fake] answers from data you give it. To route
+/// requests through your own stack, use [PlacesClient.custom].
 class PlacesClient {
   /// Creates a production client that talks to Google Places services.
   PlacesClient({
@@ -32,7 +36,8 @@ class PlacesClient {
     this.timeZoneBaseUrl,
     this.options = const PlacesClientOptions(),
     http.Client? httpClient,
-  }) : _backend = createPlacesBackend(
+  }) : _ownsBackend = true,
+       _backend = createPlacesBackend(
          apiKey: apiKey,
          proxyConfiguration: proxyConfiguration,
          proxyBaseUrl: proxyBaseUrl,
@@ -62,6 +67,7 @@ class PlacesClient {
        ),
        proxyBaseUrl = null,
        timeZoneBaseUrl = null,
+       _ownsBackend = true,
        _backend = createPlacesBackend(
          apiKey: '',
          proxyConfiguration: PlacesProxyConfiguration(
@@ -73,17 +79,82 @@ class PlacesClient {
          httpClient: httpClient,
        );
 
-  /// Creates a client wired to a custom backend for tests.
+  /// Creates a client that answers from [places] and [suggestions], with no
+  /// network and no API key — for widget and unit tests on every platform,
+  /// web included.
   ///
-  /// **Not usable from outside this package today.** It requires a
-  /// `PlacesBackend`, which is an internal type that the package barrel does
-  /// not export, so consumers cannot name it without importing a `src/` path
-  /// and tripping the `implementation_imports` lint.
+  /// ```dart
+  /// PlacesAutocompleteField(
+  ///   client: PlacesClient.fake(
+  ///     places: const [
+  ///       PlaceData(
+  ///         id: 'central-park',
+  ///         displayName: LocalizedText(text: 'Central Park'),
+  ///         formattedAddress: 'New York, NY, USA',
+  ///       ),
+  ///     ],
+  ///   ),
+  /// )
+  /// ```
   ///
-  /// A supported extension point — a public `PlacesTransport` with
-  /// `PlacesClient.custom(transport:)` — is planned for `0.9.0`. Until then,
-  /// fake at the `http.Client` level by passing a `MockClient` to the default
-  /// [PlacesClient] constructor, which works on every platform except web.
+  /// - **Autocomplete** returns, in order, each suggestion whose text contains
+  ///   the typed input, ignoring case, so a test can type a prefix and see
+  ///   rows narrow, or type anything else and see no results. Query
+  ///   suggestions are returned only when the request asks for them.
+  /// - [suggestions] defaults to one suggestion per place: the place's
+  ///   `displayName` as its main text and its `formattedAddress` as its
+  ///   secondary text. Pass [suggestions] to control the rows exactly.
+  /// - **Place details** ([fetchPlace], [fetchPlaceById], and widget
+  ///   selection) returns the place in [places] with the requested id, whole,
+  ///   whatever fields were requested. An unknown id fails the way Google
+  ///   does: a [PlacesException] of kind [PlacesErrorKind.googleApi], status
+  ///   code 404, code `NOT_FOUND`.
+  /// - Photos, time zones and searches have no fake data, so they fail with
+  ///   [PlacesTransport.unsupportedOperationCode] rather than invent any. A
+  ///   widget with `fetchTimeZoneOnSelection: true` therefore reports an error
+  ///   on selection. For those, use [PlacesClient.custom].
+  /// - Requests are validated as the real client validates them.
+  ///
+  /// On web this replaces the Maps JavaScript API as well as HTTP: no script
+  /// is loaded and no request is sent.
+  PlacesClient.fake({
+    List<PlaceData> places = const <PlaceData>[],
+    List<AutocompleteSuggestion>? suggestions,
+  }) : this.custom(
+         transport: FakePlacesTransport(
+           places: places,
+           suggestions: suggestions,
+         ),
+       );
+
+  /// Creates a client that sends every operation to [transport], for routing
+  /// requests through your own networking, cache, or backend.
+  ///
+  /// See [PlacesTransport] for how to write one and how it reports an
+  /// operation it does not support. The client adds no API key, proxy, or
+  /// deadline of its own, and on web it loads no Maps JavaScript script.
+  ///
+  /// [ownership] decides who closes [transport]: by default the caller does,
+  /// and [close] leaves it open. Pass [PlacesTransportOwnership.placesClient]
+  /// to have [close] close it too.
+  PlacesClient.custom({
+    required PlacesTransport transport,
+    PlacesTransportOwnership ownership = PlacesTransportOwnership.caller,
+  }) : apiKey = '',
+       proxyConfiguration = null,
+       proxyBaseUrl = null,
+       timeZoneBaseUrl = null,
+       options = const PlacesClientOptions(),
+       _backend = transport,
+       _ownsBackend = ownership == PlacesTransportOwnership.placesClient;
+
+  /// Creates a client wired to a `backend` transport, which [close] also
+  /// closes.
+  @Deprecated(
+    'Use PlacesClient.fake() for tests, or PlacesClient.custom() with a '
+    'PlacesTransport. PlacesClient.testing is deprecated in 0.9.0 and will be '
+    'removed in 1.0.0.',
+  )
   PlacesClient.testing({
     required this.apiKey,
     required this._backend,
@@ -91,7 +162,7 @@ class PlacesClient {
     this.proxyBaseUrl,
     this.timeZoneBaseUrl,
     this.options = const PlacesClientOptions(),
-  });
+  }) : _ownsBackend = true;
 
   /// Google Maps Platform API key used for Places and Time Zone requests.
   final String apiKey;
@@ -115,7 +186,8 @@ class PlacesClient {
 
   /// Request deadlines, application identity, web behavior, and ownership.
   final PlacesClientOptions options;
-  final PlacesBackend _backend;
+  final PlacesTransport _backend;
+  final bool _ownsBackend;
 
   /// Fetches autocomplete suggestions for the supplied request.
   Future<List<PlaceSuggestion>> autocomplete(
@@ -236,6 +308,13 @@ class PlacesClient {
     PlacesCancellationToken? cancellationToken,
   }) => _backend.searchNearby(request, cancellationToken: cancellationToken);
 
-  /// Releases backend resources held by this client.
-  Future<void> close() => _backend.close();
+  /// Releases resources held by this client.
+  ///
+  /// A transport passed to [PlacesClient.custom] is closed only when the
+  /// client owns it; see [PlacesTransportOwnership].
+  Future<void> close() async {
+    if (_ownsBackend) {
+      await _backend.close();
+    }
+  }
 }

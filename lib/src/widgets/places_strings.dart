@@ -43,7 +43,8 @@ enum PlacesDistanceUnits {
 /// [distanceUnits] to choose kilometres or miles.
 ///
 /// This is only the widgets' own text. The language of Google's results —
-/// place names and addresses — is the separate `languageCode` option.
+/// place names and addresses — is the widget's `languageCode`, which follows
+/// [locale] while it is unset.
 ///
 /// Reading a getter outside a widget returns the value you set, or English.
 /// The strings a builder receives, such as [PlacesSuggestionItemData.strings],
@@ -62,6 +63,7 @@ class PlacesStrings {
     this._searchHint,
     this._loadingText,
     this._noResultsText,
+    this._resultsAvailableLabel,
     this._errorText,
     this._retryText,
     this._poweredByGoogleLabel,
@@ -86,8 +88,13 @@ class PlacesStrings {
   /// not bundle gets English. Strings you set yourself are shown as you wrote
   /// them, whatever this is.
   ///
-  /// It does not change the language of Google's results; that is the
-  /// separate `languageCode` option.
+  /// When the widget's `languageCode` is unset, the field, form field and
+  /// `show()` also ask Google for results in this language, region included.
+  /// Set `languageCode` to get results in another language. Changing this on
+  /// a mounted widget then ends its autocomplete billing session, as any
+  /// change to what it searches for does: the next keystroke starts a new
+  /// one. A change of the app's `Locale` applies from the next request and
+  /// keeps the session.
   ///
   /// In the strings a builder receives, this is the locale the strings were
   /// resolved for.
@@ -108,6 +115,7 @@ class PlacesStrings {
   final String? _searchHint;
   final String? _loadingText;
   final String? _noResultsText;
+  final String? _resultsAvailableLabel;
   final String? _errorText;
   final String? _retryText;
   final String? _poweredByGoogleLabel;
@@ -133,15 +141,30 @@ class PlacesStrings {
   /// Text shown when no matching suggestions are returned.
   String get noResultsText => _noResultsText ?? 'No matching places found.';
 
+  /// What a screen reader announces when suggestions arrive.
+  ///
+  /// It has no count, so it needs no plural forms. When there are no
+  /// suggestions, [noResultsText] is announced instead.
+  String get resultsAvailableLabel =>
+      _resultsAvailableLabel ?? 'Search results available';
+
   /// Generic error text shown when a request fails.
   String get errorText => _errorText ?? 'Unable to load places.';
 
   /// Label used for retry actions in error states.
   String get retryText => _retryText ?? 'Retry';
 
-  /// Accessibility label used for the Google attribution image.
-  String get poweredByGoogleLabel =>
-      _poweredByGoogleLabel ?? 'Powered by Google';
+  /// What screen readers say for the Google Maps logo under the suggestions:
+  /// "Google Maps", in every language.
+  ///
+  /// Google requires suggestions shown without a Google map to carry the
+  /// Google Maps logo in the same container, with the accessibility label
+  /// "Google Maps"; see Google's
+  /// [Autocomplete (New) attribution](https://developers.google.com/maps/documentation/places/web-service/place-autocomplete#attribution)
+  /// and [Places API policies](https://developers.google.com/maps/documentation/places/web-service/policies#logo).
+  /// So the bundled languages leave it untranslated. A value you set here is
+  /// read out instead; keeping it within Google's terms is then up to you.
+  String get poweredByGoogleLabel => _poweredByGoogleLabel ?? 'Google Maps';
 
   /// Title of the dialog and fullscreen search.
   ///
@@ -222,6 +245,7 @@ PlacesStrings resolvePlacesStrings(
       searchHint: custom.searchHint,
       loadingText: custom.loadingText,
       noResultsText: custom.noResultsText,
+      resultsAvailableLabel: custom.resultsAvailableLabel,
       errorText: custom.errorText,
       retryText: custom.retryText,
       poweredByGoogleLabel: custom.poweredByGoogleLabel,
@@ -260,6 +284,8 @@ PlacesStrings resolvePlacesStrings(
     searchHint: strings._searchHint ?? b._searchHint,
     loadingText: strings._loadingText ?? b._loadingText,
     noResultsText: strings._noResultsText ?? b._noResultsText,
+    resultsAvailableLabel:
+        strings._resultsAvailableLabel ?? b._resultsAvailableLabel,
     errorText: strings._errorText ?? b._errorText,
     retryText: strings._retryText ?? b._retryText,
     poweredByGoogleLabel:

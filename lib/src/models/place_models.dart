@@ -175,6 +175,13 @@ class AutocompleteSessionToken {
   }
 
   @override
+  bool operator ==(Object other) =>
+      other is AutocompleteSessionToken && other.value == value;
+
+  @override
+  int get hashCode => value.hashCode;
+
+  @override
   String toString() => 'AutocompleteSessionToken(<redacted>)';
 }
 
@@ -244,7 +251,10 @@ class PlaceCoordinates {
 
 @immutable
 /// Geographic viewport returned by Google for a place.
-class PlaceViewport {
+class PlaceViewport with _Value {
+  @override
+  List<Object?> get _props => <Object?>[northeast, southwest];
+
   /// Creates a rectangular viewport for a place.
   const PlaceViewport({required this.northeast, required this.southwest});
 
@@ -437,6 +447,9 @@ enum PlaceField {
   id('id'),
 
   /// The place's resource name.
+  ///
+  /// Not on the Maps JavaScript `Place` class: on web a request that includes
+  /// it goes straight to HTTP, which `PlacesWebFallbackPolicy` must allow.
   name('name'),
 
   /// The place's display name.
@@ -470,6 +483,9 @@ enum PlaceField {
   primaryTypeDisplayName('primaryTypeDisplayName'),
 
   /// The type label Google Maps shows for the place.
+  ///
+  /// Not on the Maps JavaScript `Place` class: on web a request that includes
+  /// it goes straight to HTTP, which `PlacesWebFallbackPolicy` must allow.
   googleMapsTypeLabel('googleMapsTypeLabel'),
 
   /// The place's business status.
@@ -516,6 +532,17 @@ enum PlaceField {
 
   /// The background color for the place's icon.
   iconBackgroundColor('iconBackgroundColor'),
+
+  /// The background color for the place's icon in dark mode.
+  ///
+  /// A Place Details Pro field, returned by the Places HTTP API only: Maps
+  /// JavaScript does not have it, so on web a request that includes it takes
+  /// the HTTP path, which `PlacesWebFallbackPolicy` must allow. On that path
+  /// a details request for a picked suggestion is not part of the
+  /// autocomplete session, so the session's requests are billed on their own.
+  /// It is not in [PlaceFieldPresets.recommended]; [PlaceFieldPresets.all]
+  /// includes it.
+  darkIconBackgroundColor('darkIconBackgroundColor'),
 
   /// The place's current offset from UTC, in minutes.
   utcOffsetMinutes('utcOffsetMinutes'),
@@ -663,15 +690,27 @@ enum PlaceField {
   pureServiceAreaBusiness('pureServiceAreaBusiness'),
 
   /// The resource name of the place this one moved to.
+  ///
+  /// Not on the Maps JavaScript `Place` class: on web a request that includes
+  /// it goes straight to HTTP, which `PlacesWebFallbackPolicy` must allow.
   movedPlace('movedPlace'),
 
   /// The ID of the place this one moved to.
+  ///
+  /// Not on the Maps JavaScript `Place` class: on web a request that includes
+  /// it goes straight to HTTP, which `PlacesWebFallbackPolicy` must allow.
   movedPlaceId('movedPlaceId'),
 
   /// The place's entrances.
+  ///
+  /// Not on the Maps JavaScript `Place` class: on web a request that includes
+  /// it goes straight to HTTP, which `PlacesWebFallbackPolicy` must allow.
   entrances('entrances'),
 
   /// The place's navigation points.
+  ///
+  /// Not on the Maps JavaScript `Place` class: on web a request that includes
+  /// it goes straight to HTTP, which `PlacesWebFallbackPolicy` must allow.
   navigationPoints('navigationPoints');
 
   const PlaceField(this.apiName);
@@ -886,7 +925,14 @@ enum PlacePriceLevel {
 
 @immutable
 /// Text value returned by Google with an optional language code.
-class LocalizedText {
+class LocalizedText with _Value {
+  @override
+  List<Object?> get _props => <Object?>[text, languageCode];
+
+  @override
+  String toString() =>
+      'LocalizedText($text${languageCode == null ? '' : ', $languageCode'})';
+
   /// Creates a localized text value.
   const LocalizedText({required this.text, this.languageCode});
 
@@ -912,7 +958,13 @@ class LocalizedText {
 
 @immutable
 /// Match offsets inside a structured text fragment.
-class TextMatch {
+class TextMatch with _Value {
+  @override
+  List<Object?> get _props => <Object?>[startOffset, endOffset];
+
+  @override
+  String toString() => 'TextMatch($startOffset, $endOffset)';
+
   /// Creates a structured-text match range.
   const TextMatch({required this.startOffset, required this.endOffset});
 
@@ -925,7 +977,13 @@ class TextMatch {
 
 @immutable
 /// Text plus match ranges returned by Google structured formatting.
-class StructuredText {
+class StructuredText with _Value {
+  @override
+  List<Object?> get _props => <Object?>[text, matches];
+
+  @override
+  String toString() => 'StructuredText($text)';
+
   /// Creates a structured text fragment with optional highlight ranges.
   const StructuredText({
     required this.text,
@@ -945,7 +1003,7 @@ class StructuredText {
       return StructuredText(text: source);
     }
     final json = (source as Map<Object?, Object?>?)?.cast<String, Object?>();
-    final matches = ((json?['matches'] as List?) ?? <Object?>[])
+    final matches = _jsonList(json?['matches'])
         .map(
           (match) => (match as Map<Object?, Object?>).cast<String, Object?>(),
         )
@@ -960,14 +1018,14 @@ class StructuredText {
         .toList(growable: false);
     return StructuredText(
       text: (json?['text'] ?? '') as String,
-      matches: matches,
+      matches: List<TextMatch>.unmodifiable(matches),
     );
   }
 }
 
 @immutable
 /// Base type for autocomplete suggestions returned by Places API (New).
-sealed class AutocompleteSuggestion {
+sealed class AutocompleteSuggestion with _Value {
   /// Creates a generic autocomplete suggestion.
   const AutocompleteSuggestion({
     required this.fullText,
@@ -995,6 +1053,21 @@ sealed class AutocompleteSuggestion {
 @immutable
 /// Lightweight place autocomplete suggestion returned by Places API (New).
 class PlaceSuggestion extends AutocompleteSuggestion {
+  @override
+  List<Object?> get _props => <Object?>[
+    placeId,
+    placeResourceName,
+    primaryText,
+    secondaryText,
+    distanceMeters,
+    types,
+    fullText,
+    rawData,
+  ];
+
+  @override
+  String toString() => 'PlaceSuggestion($placeId, ${primaryText.text})';
+
   /// Creates a place autocomplete suggestion.
   const PlaceSuggestion({
     required this.placeId,
@@ -1042,14 +1115,13 @@ class PlaceSuggestion extends AutocompleteSuggestion {
       primaryText: StructuredText.fromJson(
         structuredFormat?['mainText'] ?? prediction['text'],
       ),
-      secondaryText: structuredFormat?['secondaryText'] == null
-          ? null
-          : StructuredText.fromJson(structuredFormat?['secondaryText']),
+      secondaryText: _optional(
+        structuredFormat?['secondaryText'],
+        StructuredText.fromJson,
+      ),
       distanceMeters: (prediction['distanceMeters'] as num?)?.toInt(),
-      types: ((prediction['types'] as List?) ?? <Object?>[])
-          .whereType<String>()
-          .toList(growable: false),
-      rawData: Map<String, Object?>.unmodifiable(prediction),
+      types: _strings(prediction['types']),
+      rawData: _deepImmutableJsonMap(prediction)!,
     );
   }
 }
@@ -1057,6 +1129,12 @@ class PlaceSuggestion extends AutocompleteSuggestion {
 @immutable
 /// Query autocomplete suggestion returned when query predictions are enabled.
 class QuerySuggestion extends AutocompleteSuggestion {
+  @override
+  List<Object?> get _props => <Object?>[matches, fullText, rawData];
+
+  @override
+  String toString() => 'QuerySuggestion(${fullText.text})';
+
   /// Creates a query suggestion.
   const QuerySuggestion({
     required super.fullText,
@@ -1077,7 +1155,7 @@ class QuerySuggestion extends AutocompleteSuggestion {
     return QuerySuggestion(
       fullText: fullText,
       matches: fullText.matches,
-      rawData: Map<String, Object?>.unmodifiable(prediction),
+      rawData: _deepImmutableJsonMap(prediction)!,
     );
   }
 }
@@ -1090,7 +1168,17 @@ class QuerySuggestion extends AutocompleteSuggestion {
 ///
 /// Official reference:
 /// https://developers.google.com/maps/documentation/timezone/requests-timezone
-class PlaceTimeZoneData {
+class PlaceTimeZoneData with _Value {
+  @override
+  List<Object?> get _props => <Object?>[
+    dstOffset,
+    rawOffset,
+    timeZoneId,
+    timeZoneName,
+    timestamp,
+    rawData,
+  ];
+
   /// Creates time zone data.
   const PlaceTimeZoneData({
     required this.dstOffset,
@@ -1133,7 +1221,7 @@ class PlaceTimeZoneData {
     timeZoneId: (json['timeZoneId'] ?? '') as String,
     timeZoneName: (json['timeZoneName'] ?? '') as String,
     timestamp: timestamp,
-    rawData: Map<String, Object?>.unmodifiable(json),
+    rawData: _deepImmutableJsonMap(json)!,
   );
 }
 
@@ -1143,7 +1231,18 @@ class PlaceTimeZoneData {
 /// Always contains the selected [suggestion]. When details fetching is enabled,
 /// [place] may also be populated. When time-zone fetching is enabled,
 /// [timeZone] may also be populated.
-class PlaceSelection {
+class PlaceSelection with _Value {
+  @override
+  List<Object?> get _props => <Object?>[
+    suggestion,
+    sessionToken,
+    place,
+    timeZone,
+  ];
+
+  @override
+  String toString() => 'PlaceSelection($placeId, $displayText)';
+
   /// Creates a selection result.
   const PlaceSelection({
     required this.suggestion,
@@ -1224,7 +1323,18 @@ class PlaceSelection {
 ///
 /// Official reference:
 /// https://developers.google.com/maps/documentation/places/web-service/reference/rest/v1/places#AddressComponent
-class PlaceAddressComponent {
+class PlaceAddressComponent with _Value {
+  @override
+  List<Object?> get _props => <Object?>[
+    longText,
+    shortText,
+    types,
+    languageCode,
+  ];
+
+  @override
+  String toString() => 'PlaceAddressComponent($longText, types: $types)';
+
   /// Creates a structured address component.
   const PlaceAddressComponent({
     required this.longText,
@@ -1250,9 +1360,7 @@ class PlaceAddressComponent {
       PlaceAddressComponent(
         longText: (json['longText'] ?? '') as String,
         shortText: json['shortText'] as String?,
-        types: ((json['types'] as List?) ?? <Object?>[])
-            .whereType<String>()
-            .toList(growable: false),
+        types: _strings(json['types']),
         languageCode: json['languageCode'] as String?,
       );
 
@@ -1268,7 +1376,26 @@ class PlaceAddressComponent {
 ///
 /// Official reference:
 /// https://developers.google.com/maps/documentation/places/web-service/reference/rest/v1/places#PostalAddress
-class PlacePostalAddress {
+class PlacePostalAddress with _Value {
+  @override
+  List<Object?> get _props => <Object?>[
+    revision,
+    regionCode,
+    languageCode,
+    postalCode,
+    sortingCode,
+    administrativeArea,
+    locality,
+    sublocality,
+    addressLines,
+    recipients,
+    organization,
+  ];
+
+  @override
+  String toString() =>
+      'PlacePostalAddress($regionCode, $locality, $postalCode)';
+
   /// Creates a normalized postal-address value.
   const PlacePostalAddress({
     this.revision,
@@ -1328,19 +1455,18 @@ class PlacePostalAddress {
         administrativeArea: json['administrativeArea'] as String?,
         locality: json['locality'] as String?,
         sublocality: json['sublocality'] as String?,
-        addressLines: ((json['addressLines'] as List?) ?? <Object?>[])
-            .whereType<String>()
-            .toList(growable: false),
-        recipients: ((json['recipients'] as List?) ?? <Object?>[])
-            .whereType<String>()
-            .toList(growable: false),
+        addressLines: _strings(json['addressLines']),
+        recipients: _strings(json['recipients']),
         organization: json['organization'] as String?,
       );
 }
 
 @immutable
 /// Author attribution that must be shown with a displayed place photo.
-class PlacePhotoAuthorAttribution {
+class PlacePhotoAuthorAttribution with _Value {
+  @override
+  List<Object?> get _props => <Object?>[displayName, uri, photoUri];
+
   /// Creates a photo author attribution.
   const PlacePhotoAuthorAttribution({
     required this.displayName,
@@ -1370,7 +1496,16 @@ class PlacePhotoAuthorAttribution {
 
 @immutable
 /// Photo metadata returned in rich place details.
-class PlacePhoto {
+class PlacePhoto with _Value {
+  @override
+  List<Object?> get _props => <Object?>[
+    name,
+    widthPx,
+    heightPx,
+    googleMapsUri,
+    authorAttributions,
+  ];
+
   /// Creates a photo metadata object.
   const PlacePhoto({
     required this.name,
@@ -1415,10 +1550,7 @@ class PlacePhoto {
 
   /// Creates a [PlacePhoto] from Places API (New) JSON.
   factory PlacePhoto.fromJson(Map<String, Object?> json) {
-    final attributions = ((json['authorAttributions'] as List?) ?? <Object?>[])
-        .whereType<Map<Object?, Object?>>()
-        .map((item) => item.cast<String, Object?>())
-        .toList(growable: false);
+    final attributions = _deepImmutableJsonMapList(json['authorAttributions']);
     return PlacePhoto(
       name: (json['name'] ?? '') as String,
       widthPx: (json['widthPx'] as num?)?.toInt(),
@@ -1451,6 +1583,23 @@ class PhotoMediaRequest {
 
   /// Maximum requested image height in pixels.
   final int? maxHeightPx;
+
+  /// Returns a copy with the given fields replaced.
+  ///
+  /// Omit a parameter to keep the current value. For a nullable field, pass
+  /// `null` to clear it. A wrong type for a nullable parameter throws a
+  /// [TypeError] at run time, not at compile time.
+  PhotoMediaRequest copyWith({
+    String? name,
+    Object? maxWidthPx = _keep,
+    Object? maxHeightPx = _keep,
+  }) {
+    return PhotoMediaRequest(
+      name: name ?? this.name,
+      maxWidthPx: _pick<int>(maxWidthPx, this.maxWidthPx),
+      maxHeightPx: _pick<int>(maxHeightPx, this.maxHeightPx),
+    );
+  }
 
   /// Validates request invariants before serialization.
   void validate() {
@@ -1507,7 +1656,10 @@ class PhotoMediaRequest {
 
 @immutable
 /// Response payload for Place Photos (New) media lookup.
-class PlacePhotoMedia {
+class PlacePhotoMedia with _Value {
+  @override
+  List<Object?> get _props => <Object?>[name, photoUri, rawData];
+
   /// Creates a photo media response.
   const PlacePhotoMedia({
     required this.name,
@@ -1529,13 +1681,23 @@ class PlacePhotoMedia {
       PlacePhotoMedia(
         name: (json['name'] ?? '') as String,
         photoUri: (json['photoUri'] ?? '') as String,
-        rawData: Map<String, Object?>.unmodifiable(json),
+        rawData: _deepImmutableJsonMap(json)!,
       );
 }
 
 @immutable
 /// Review metadata returned in rich place details.
-class PlaceReview {
+class PlaceReview with _Value {
+  @override
+  List<Object?> get _props => <Object?>[
+    authorName,
+    text,
+    rating,
+    relativePublishTimeDescription,
+    googleMapsUri,
+    originalText,
+  ];
+
   /// Creates a place review value.
   const PlaceReview({
     required this.authorName,
@@ -1577,16 +1739,17 @@ class PlaceReview {
           json['relativePublishTimeDescription'] as String?,
       googleMapsUri:
           (json['googleMapsUri'] ?? json['googleMapsURI']) as String?,
-      originalText: json['originalText'] == null
-          ? null
-          : LocalizedText.fromJson(json['originalText']),
+      originalText: _optional(json['originalText'], LocalizedText.fromJson),
     );
   }
 }
 
 @immutable
 /// Whole or partial Gregorian calendar date returned by Places API.
-class PlaceDate {
+class PlaceDate with _Value {
+  @override
+  List<Object?> get _props => <Object?>[year, month, day];
+
   /// Creates a date.
   const PlaceDate({required this.year, required this.month, required this.day});
 
@@ -1601,6 +1764,13 @@ class PlaceDate {
 
   /// Whether this value contains a complete year, month, and day.
   bool get isComplete => year > 0 && month > 0 && day > 0;
+
+  /// Serializes the date using the Places HTTP API field names.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'year': year,
+    'month': month,
+    'day': day,
+  };
 
   /// Creates a [PlaceDate] from Places API (New) JSON, accepting a map or a date string.
   factory PlaceDate.fromJson(Object? source) {
@@ -1624,8 +1794,241 @@ class PlaceDate {
 }
 
 @immutable
+/// A day-and-time boundary of an opening period, such as when a place opens.
+///
+/// Official reference:
+/// https://developers.google.com/maps/documentation/places/web-service/reference/rest/v1/places#Point
+class PlaceOpeningHoursPoint with _Value {
+  @override
+  List<Object?> get _props => <Object?>[day, hour, minute, date, truncated];
+
+  /// Creates an opening-hours boundary.
+  const PlaceOpeningHoursPoint({
+    required this.day,
+    required this.hour,
+    required this.minute,
+    this.date,
+    this.truncated = false,
+  });
+
+  /// Day of the week, from 0 (Sunday) to 6 (Saturday).
+  final int day;
+
+  /// Hour of the day in the place's time zone, from 0 to 23.
+  final int hour;
+
+  /// Minute of the hour, from 0 to 59.
+  final int minute;
+
+  /// The calendar date of this boundary.
+  ///
+  /// Google returns it for `currentOpeningHours` only, and Maps JavaScript
+  /// does not return it, so it is `null` for regular hours and on web.
+  final PlaceDate? date;
+
+  /// Whether Google cut this boundary to the seven-day window it returns.
+  final bool truncated;
+
+  /// Creates a [PlaceOpeningHoursPoint] from Places API (New) JSON.
+  factory PlaceOpeningHoursPoint.fromJson(Object? source) {
+    final json = _jsonMap(source);
+    return PlaceOpeningHoursPoint(
+      day: (json?['day'] as num?)?.toInt() ?? 0,
+      hour: (json?['hour'] as num?)?.toInt() ?? 0,
+      minute: (json?['minute'] as num?)?.toInt() ?? 0,
+      date: _optional(json?['date'], PlaceDate.fromJson),
+      truncated: json?['truncated'] as bool? ?? false,
+    );
+  }
+
+  /// Serializes the boundary using the Places HTTP API field names.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'day': day,
+    'hour': hour,
+    'minute': minute,
+    if (date != null) 'date': date!.toJson(),
+    if (truncated) 'truncated': true,
+  };
+
+  @override
+  String toString() => 'PlaceOpeningHoursPoint($day $hour:$minute)';
+}
+
+@immutable
+/// One continuous span during which a place is open.
+class PlaceOpeningHoursPeriod with _Value {
+  @override
+  List<Object?> get _props => <Object?>[open, close];
+
+  /// Creates an opening period.
+  const PlaceOpeningHoursPeriod({required this.open, this.close});
+
+  /// When the place opens.
+  final PlaceOpeningHoursPoint open;
+
+  /// When the place closes, or `null` when Google gives no closing time —
+  /// a place that is always open has a single period with no [close].
+  final PlaceOpeningHoursPoint? close;
+
+  /// Creates a [PlaceOpeningHoursPeriod] from Places API (New) JSON.
+  factory PlaceOpeningHoursPeriod.fromJson(Object? source) {
+    final json = _jsonMap(source);
+    return PlaceOpeningHoursPeriod(
+      open: PlaceOpeningHoursPoint.fromJson(json?['open']),
+      close: _optional(json?['close'], PlaceOpeningHoursPoint.fromJson),
+    );
+  }
+
+  /// Serializes the period using the Places HTTP API field names.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'open': open.toJson(),
+    if (close != null) 'close': close!.toJson(),
+  };
+}
+
+@immutable
+/// Typed opening hours of a place.
+///
+/// [PlaceData] returns it from [PlaceData.regularHours],
+/// [PlaceData.currentHours], [PlaceData.regularSecondaryHours] and
+/// [PlaceData.currentSecondaryHours]. Every value is `null` or empty when
+/// Google did not return it. Maps JavaScript, the web default, returns only
+/// [periods] and [weekdayDescriptions]; the rest arrive when a request takes
+/// the HTTP path.
+///
+/// ```dart
+/// final hours = place.currentHours;
+/// if (hours?.openNow == false) print(hours!.nextOpenTime);
+/// ```
+///
+/// Official reference:
+/// https://developers.google.com/maps/documentation/places/web-service/reference/rest/v1/places#OpeningHours
+class PlaceOpeningHours with _Value {
+  @override
+  List<Object?> get _props => <Object?>[
+    openNow,
+    periods,
+    weekdayDescriptions,
+    secondaryHoursType,
+    specialDays,
+    nextOpenTime,
+    nextCloseTime,
+  ];
+
+  /// Creates opening hours. Collections are copied into unmodifiable lists.
+  PlaceOpeningHours({
+    this.openNow,
+    Iterable<PlaceOpeningHoursPeriod> periods =
+        const <PlaceOpeningHoursPeriod>[],
+    Iterable<String> weekdayDescriptions = const <String>[],
+    this.secondaryHoursType,
+    Iterable<PlaceDate> specialDays = const <PlaceDate>[],
+    this.nextOpenTime,
+    this.nextCloseTime,
+  }) : periods = List<PlaceOpeningHoursPeriod>.unmodifiable(periods),
+       weekdayDescriptions = List<String>.unmodifiable(weekdayDescriptions),
+       specialDays = List<PlaceDate>.unmodifiable(specialDays);
+
+  /// Whether the place is open now.
+  final bool? openNow;
+
+  /// The open and close boundaries, in Google's order.
+  final List<PlaceOpeningHoursPeriod> periods;
+
+  /// Localized, display-ready hours, one string per weekday.
+  final List<String> weekdayDescriptions;
+
+  /// What a secondary set of hours is for, such as `DRIVE_THROUGH`; `null`
+  /// for primary hours. Google's enum is kept as the raw string.
+  final String? secondaryHoursType;
+
+  /// Dates in the coming seven days that have special hours.
+  final List<PlaceDate> specialDays;
+
+  /// When the place next opens, in UTC, when Google returned it.
+  final DateTime? nextOpenTime;
+
+  /// When the place next closes, in UTC, when Google returned it.
+  final DateTime? nextCloseTime;
+
+  /// Creates [PlaceOpeningHours] from Places API (New) JSON.
+  factory PlaceOpeningHours.fromJson(Object? source) {
+    final json = _jsonMap(source);
+    DateTime? time(String key) {
+      final value = json?[key];
+      return value is String ? DateTime.tryParse(value)?.toUtc() : null;
+    }
+
+    return PlaceOpeningHours(
+      openNow: json?['openNow'] as bool?,
+      periods: _jsonList(json?['periods'])
+          .where((p) => p is Map && p['open'] is Map)
+          .map(PlaceOpeningHoursPeriod.fromJson),
+      weekdayDescriptions: _jsonList(
+        json?['weekdayDescriptions'],
+      ).whereType<String>(),
+      secondaryHoursType: json?['secondaryHoursType'] as String?,
+      specialDays: _jsonList(json?['specialDays'])
+          .map((day) => _optional(_jsonMap(day)?['date'], PlaceDate.fromJson))
+          .nonNulls,
+      nextOpenTime: time('nextOpenTime'),
+      nextCloseTime: time('nextCloseTime'),
+    );
+  }
+
+  /// Serializes the hours using the Places HTTP API field names. Parsing the
+  /// result gives back an equal value.
+  Map<String, Object?> toJson() => <String, Object?>{
+    if (openNow != null) 'openNow': openNow,
+    if (periods.isNotEmpty) 'periods': periods.map((p) => p.toJson()).toList(),
+    if (weekdayDescriptions.isNotEmpty)
+      'weekdayDescriptions': weekdayDescriptions.toList(),
+    if (secondaryHoursType != null) 'secondaryHoursType': secondaryHoursType,
+    if (specialDays.isNotEmpty)
+      'specialDays': specialDays
+          .map((d) => <String, Object?>{'date': d.toJson()})
+          .toList(),
+    if (nextOpenTime != null)
+      'nextOpenTime': nextOpenTime!.toUtc().toIso8601String(),
+    if (nextCloseTime != null)
+      'nextCloseTime': nextCloseTime!.toUtc().toIso8601String(),
+  };
+
+  @override
+  String toString() =>
+      'PlaceOpeningHours(openNow: $openNow, '
+      '${periods.length} periods)';
+}
+
+/// Typed Google business status of a place.
+enum PlaceBusinessStatus {
+  /// The status is not specified.
+  unspecified('BUSINESS_STATUS_UNSPECIFIED'),
+
+  /// The business is operating.
+  operational('OPERATIONAL'),
+
+  /// The business is closed for now and expected to reopen.
+  closedTemporarily('CLOSED_TEMPORARILY'),
+
+  /// The business has closed for good.
+  closedPermanently('CLOSED_PERMANENTLY'),
+
+  /// The business has not opened yet but is expected to.
+  futureOpening('FUTURE_OPENING');
+
+  const PlaceBusinessStatus(this.restName);
+
+  /// Raw enum value used by the Places HTTP API.
+  final String restName;
+}
+
+@immutable
 /// Open Location Code values for a place.
-class PlacePlusCode {
+class PlacePlusCode with _Value {
+  @override
+  List<Object?> get _props => <Object?>[globalCode, compoundCode];
+
   /// Creates a Plus Code value.
   const PlacePlusCode({this.globalCode, this.compoundCode});
 
@@ -1647,7 +2050,10 @@ class PlacePlusCode {
 
 @immutable
 /// IANA time-zone identity embedded in a Place response.
-class PlaceTimeZone {
+class PlaceTimeZone with _Value {
+  @override
+  List<Object?> get _props => <Object?>[id, version];
+
   /// Creates a time zone identity.
   const PlaceTimeZone({required this.id, this.version});
 
@@ -1669,7 +2075,10 @@ class PlaceTimeZone {
 
 @immutable
 /// Data-provider attribution that must be displayed with a place.
-class PlaceAttribution {
+class PlaceAttribution with _Value {
+  @override
+  List<Object?> get _props => <Object?>[provider, providerUri];
+
   /// Creates a data-provider attribution.
   const PlaceAttribution({required this.provider, this.providerUri});
 
@@ -1691,7 +2100,15 @@ class PlaceAttribution {
 
 @immutable
 /// Payment methods accepted by a place.
-class PlacePaymentOptions {
+class PlacePaymentOptions with _Value {
+  @override
+  List<Object?> get _props => <Object?>[
+    acceptsCreditCards,
+    acceptsDebitCards,
+    acceptsCashOnly,
+    acceptsNfc,
+  ];
+
   /// Creates a set of payment options.
   const PlacePaymentOptions({
     this.acceptsCreditCards,
@@ -1726,7 +2143,18 @@ class PlacePaymentOptions {
 
 @immutable
 /// Parking options offered by a place.
-class PlaceParkingOptions {
+class PlaceParkingOptions with _Value {
+  @override
+  List<Object?> get _props => <Object?>[
+    freeParkingLot,
+    paidParkingLot,
+    freeStreetParking,
+    paidStreetParking,
+    valetParking,
+    freeGarageParking,
+    paidGarageParking,
+  ];
+
   /// Creates a set of parking options.
   const PlaceParkingOptions({
     this.freeParkingLot,
@@ -1787,7 +2215,15 @@ class PlaceParkingOptions {
 
 @immutable
 /// Wheelchair accessibility options offered by a place.
-class PlaceAccessibilityOptions {
+class PlaceAccessibilityOptions with _Value {
+  @override
+  List<Object?> get _props => <Object?>[
+    wheelchairAccessibleParking,
+    wheelchairAccessibleEntrance,
+    wheelchairAccessibleRestroom,
+    wheelchairAccessibleSeating,
+  ];
+
   /// Creates a set of accessibility options.
   const PlaceAccessibilityOptions({
     this.wheelchairAccessibleParking,
@@ -1834,7 +2270,10 @@ class PlaceAccessibilityOptions {
 
 @immutable
 /// Place id and resource-name reference used for containing/sub-destinations.
-class PlaceResourceReference {
+class PlaceResourceReference with _Value {
+  @override
+  List<Object?> get _props => <Object?>[id, resourceName];
+
   /// Creates a place reference.
   const PlaceResourceReference({required this.id, required this.resourceName});
 
@@ -1856,7 +2295,16 @@ class PlaceResourceReference {
 
 @immutable
 /// Google Maps action links associated with a place.
-class PlaceGoogleMapsLinks {
+class PlaceGoogleMapsLinks with _Value {
+  @override
+  List<Object?> get _props => <Object?>[
+    directionsUri,
+    placeUri,
+    writeAReviewUri,
+    reviewsUri,
+    photosUri,
+  ];
+
   /// Creates a set of Google Maps links.
   const PlaceGoogleMapsLinks({
     this.directionsUri,
@@ -1898,7 +2346,10 @@ class PlaceGoogleMapsLinks {
 
 @immutable
 /// Currency amount returned inside a place price range.
-class PlaceMoney {
+class PlaceMoney with _Value {
+  @override
+  List<Object?> get _props => <Object?>[currencyCode, units, nanos];
+
   /// Creates a currency amount.
   const PlaceMoney({
     required this.currencyCode,
@@ -1928,7 +2379,10 @@ class PlaceMoney {
 
 @immutable
 /// Inclusive start and optional exclusive end price for a place.
-class PlacePriceRange {
+class PlacePriceRange with _Value {
+  @override
+  List<Object?> get _props => <Object?>[startPrice, endPrice];
+
   /// Creates a price range.
   const PlacePriceRange({this.startPrice, this.endPrice});
 
@@ -1942,19 +2396,18 @@ class PlacePriceRange {
   factory PlacePriceRange.fromJson(Object? source) {
     final json = _jsonMap(source);
     return PlacePriceRange(
-      startPrice: json?['startPrice'] == null
-          ? null
-          : PlaceMoney.fromJson(json?['startPrice']),
-      endPrice: json?['endPrice'] == null
-          ? null
-          : PlaceMoney.fromJson(json?['endPrice']),
+      startPrice: _optional(json?['startPrice'], PlaceMoney.fromJson),
+      endPrice: _optional(json?['endPrice'], PlaceMoney.fromJson),
     );
   }
 }
 
 @immutable
 /// Icon metadata for a transit agency, line, or vehicle.
-class PlaceTransitIcon {
+class PlaceTransitIcon with _Value {
+  @override
+  List<Object?> get _props => <Object?>[url, nameIncluded];
+
   /// Creates a transit icon.
   const PlaceTransitIcon({this.url, this.nameIncluded});
 
@@ -1976,7 +2429,20 @@ class PlaceTransitIcon {
 
 @immutable
 /// Transit line serving a station.
-class PlaceTransitLine {
+class PlaceTransitLine with _Value {
+  @override
+  List<Object?> get _props => <Object?>[
+    id,
+    vehicleType,
+    displayName,
+    shortDisplayName,
+    textColor,
+    backgroundColor,
+    url,
+    icon,
+    vehicleIcon,
+  ];
+
   /// Creates a transit line.
   const PlaceTransitLine({
     required this.id,
@@ -2023,28 +2489,26 @@ class PlaceTransitLine {
     return PlaceTransitLine(
       id: (json?['id'] ?? '') as String,
       vehicleType: json?['vehicleType'] as String?,
-      displayName: json?['displayName'] == null
-          ? null
-          : LocalizedText.fromJson(json?['displayName']),
-      shortDisplayName: json?['shortDisplayName'] == null
-          ? null
-          : LocalizedText.fromJson(json?['shortDisplayName']),
+      displayName: _optional(json?['displayName'], LocalizedText.fromJson),
+      shortDisplayName: _optional(
+        json?['shortDisplayName'],
+        LocalizedText.fromJson,
+      ),
       textColor: json?['textColor'] as String?,
       backgroundColor: json?['backgroundColor'] as String?,
       url: json?['url'] as String?,
-      icon: json?['icon'] == null
-          ? null
-          : PlaceTransitIcon.fromJson(json?['icon']),
-      vehicleIcon: json?['vehicleIcon'] == null
-          ? null
-          : PlaceTransitIcon.fromJson(json?['vehicleIcon']),
+      icon: _optional(json?['icon'], PlaceTransitIcon.fromJson),
+      vehicleIcon: _optional(json?['vehicleIcon'], PlaceTransitIcon.fromJson),
     );
   }
 }
 
 @immutable
 /// Transit agency serving a station.
-class PlaceTransitAgency {
+class PlaceTransitAgency with _Value {
+  @override
+  List<Object?> get _props => <Object?>[displayName, url, fareUrl, icon, lines];
+
   /// Creates a transit agency. [lines] is stored as an unmodifiable list.
   PlaceTransitAgency({
     this.displayName,
@@ -2073,14 +2537,10 @@ class PlaceTransitAgency {
   factory PlaceTransitAgency.fromJson(Object? source) {
     final json = _jsonMap(source);
     return PlaceTransitAgency(
-      displayName: json?['displayName'] == null
-          ? null
-          : LocalizedText.fromJson(json?['displayName']),
+      displayName: _optional(json?['displayName'], LocalizedText.fromJson),
       url: json?['url'] as String?,
       fareUrl: (json?['fareUrl'] ?? json?['fareURL'])?.toString(),
-      icon: json?['icon'] == null
-          ? null
-          : PlaceTransitIcon.fromJson(json?['icon']),
+      icon: _optional(json?['icon'], PlaceTransitIcon.fromJson),
       lines: _jsonList(
         json?['lines'],
       ).map(PlaceTransitLine.fromJson).toList(growable: false),
@@ -2090,7 +2550,18 @@ class PlaceTransitAgency {
 
 @immutable
 /// Boarding/alighting location within a transit station.
-class PlaceTransitStop {
+class PlaceTransitStop with _Value {
+  @override
+  List<Object?> get _props => <Object?>[
+    id,
+    displayName,
+    platformCode,
+    signageText,
+    stopCode,
+    location,
+    wheelchairAccessibleEntrance,
+  ];
+
   /// Creates a transit stop.
   const PlaceTransitStop({
     required this.id,
@@ -2128,18 +2599,10 @@ class PlaceTransitStop {
     final json = _jsonMap(source);
     return PlaceTransitStop(
       id: (json?['id'] ?? '') as String,
-      displayName: json?['displayName'] == null
-          ? null
-          : LocalizedText.fromJson(json?['displayName']),
-      platformCode: json?['platformCode'] == null
-          ? null
-          : LocalizedText.fromJson(json?['platformCode']),
-      signageText: json?['signageText'] == null
-          ? null
-          : LocalizedText.fromJson(json?['signageText']),
-      stopCode: json?['stopCode'] == null
-          ? null
-          : LocalizedText.fromJson(json?['stopCode']),
+      displayName: _optional(json?['displayName'], LocalizedText.fromJson),
+      platformCode: _optional(json?['platformCode'], LocalizedText.fromJson),
+      signageText: _optional(json?['signageText'], LocalizedText.fromJson),
+      stopCode: _optional(json?['stopCode'], LocalizedText.fromJson),
       location: _parseCoordinates(json?['location']),
       wheelchairAccessibleEntrance:
           (json?['wheelchairAccessibleEntrance'] ??
@@ -2151,7 +2614,10 @@ class PlaceTransitStop {
 
 @immutable
 /// Transit-specific information for a place.
-class PlaceTransitStation {
+class PlaceTransitStation with _Value {
+  @override
+  List<Object?> get _props => <Object?>[displayName, agencies, stops];
+
   /// Creates transit station information. [agencies] and [stops] are stored as unmodifiable lists.
   PlaceTransitStation({
     this.displayName,
@@ -2173,9 +2639,7 @@ class PlaceTransitStation {
   factory PlaceTransitStation.fromJson(Object? source) {
     final json = _jsonMap(source);
     return PlaceTransitStation(
-      displayName: json?['displayName'] == null
-          ? null
-          : LocalizedText.fromJson(json?['displayName']),
+      displayName: _optional(json?['displayName'], LocalizedText.fromJson),
       agencies: _jsonList(
         json?['agencies'],
       ).map(PlaceTransitAgency.fromJson).toList(growable: false),
@@ -2188,7 +2652,93 @@ class PlaceTransitStation {
 
 @immutable
 /// Rich place details returned by Places API (New).
-class PlaceData {
+class PlaceData with _Value {
+  @override
+  List<Object?> get _props => <Object?>[
+    id,
+    resourceName,
+    displayName,
+    formattedAddress,
+    shortFormattedAddress,
+    adrFormatAddress,
+    postalAddress,
+    addressComponents,
+    plusCode,
+    location,
+    viewport,
+    types,
+    primaryType,
+    primaryTypeDisplayName,
+    googleMapsTypeLabel,
+    googleMapsUri,
+    googleMapsLinks,
+    websiteUri,
+    nationalPhoneNumber,
+    internationalPhoneNumber,
+    rating,
+    userRatingCount,
+    priceLevel,
+    priceRange,
+    businessStatus,
+    openingDate,
+    attributions,
+    iconMaskBaseUri,
+    iconBackgroundColor,
+    darkIconBackgroundColor,
+    utcOffsetMinutes,
+    delivery,
+    dineIn,
+    takeout,
+    curbsidePickup,
+    reservable,
+    servesBreakfast,
+    servesLunch,
+    servesDinner,
+    servesBeer,
+    servesWine,
+    servesBrunch,
+    servesVegetarianFood,
+    servesCocktails,
+    servesDessert,
+    servesCoffee,
+    outdoorSeating,
+    liveMusic,
+    menuForChildren,
+    allowsDogs,
+    restroom,
+    goodForChildren,
+    goodForGroups,
+    goodForWatchingSports,
+    currentOpeningHours,
+    regularOpeningHours,
+    currentSecondaryOpeningHours,
+    regularSecondaryOpeningHours,
+    timeZone,
+    editorialSummary,
+    paymentOptions,
+    parkingOptions,
+    accessibilityOptions,
+    subDestinations,
+    containingPlaces,
+    addressDescriptor,
+    evChargeOptions,
+    fuelOptions,
+    generativeSummary,
+    reviewSummary,
+    evChargeAmenitySummary,
+    neighborhoodSummary,
+    consumerAlert,
+    transitStation,
+    pureServiceAreaBusiness,
+    movedPlace,
+    movedPlaceId,
+    entrances,
+    navigationPoints,
+    reviews,
+    photos,
+    rawData,
+  ];
+
   /// Creates a rich place-details object.
   const PlaceData({
     required this.id,
@@ -2220,6 +2770,7 @@ class PlaceData {
     this.attributions = const <PlaceAttribution>[],
     this.iconMaskBaseUri,
     this.iconBackgroundColor,
+    this.darkIconBackgroundColor,
     this.utcOffsetMinutes,
     this.delivery,
     this.dineIn,
@@ -2360,6 +2911,10 @@ class PlaceData {
 
   /// Background color associated with the place icon.
   final String? iconBackgroundColor;
+
+  /// Background color associated with the place icon in dark mode, when
+  /// requested with [PlaceField.darkIconBackgroundColor].
+  final String? darkIconBackgroundColor;
 
   /// UTC offset in minutes for the place, when provided by Google.
   final int? utcOffsetMinutes;
@@ -2506,9 +3061,8 @@ class PlaceData {
   ///
   /// Each entry has a `location` and a list of `tags`; see Google's
   /// [Place resource](https://developers.google.com/maps/documentation/places/web-service/reference/rest/v1/places).
-  /// Requested with [PlaceField.entrances], a Pro field. The Maps JavaScript
-  /// backend does not have it, so on web the request falls back to the HTTP
-  /// path, which `PlacesWebFallbackPolicy` must allow.
+  /// Requested with [PlaceField.entrances], a Pro field. On web the request goes
+  /// over HTTP; see [PlaceField.entrances].
   final List<Map<String, Object?>> entrances;
 
   /// Points next to a road where navigation to the place can end, as Google
@@ -2517,9 +3071,8 @@ class PlaceData {
   /// Each entry has a `navigationPointToken`, a `displayName`, a `location`,
   /// `travelModes` and `usages`; see Google's
   /// [Place resource](https://developers.google.com/maps/documentation/places/web-service/reference/rest/v1/places).
-  /// Requested with [PlaceField.navigationPoints], a Pro field. The Maps
-  /// JavaScript backend does not have it, so on web the request falls back to
-  /// the HTTP path, which `PlacesWebFallbackPolicy` must allow.
+  /// Requested with [PlaceField.navigationPoints], a Pro field. On web the request
+  /// goes over HTTP; see [PlaceField.navigationPoints].
   final List<Map<String, Object?>> navigationPoints;
 
   /// Reviews returned when review fields are requested.
@@ -2668,13 +3221,49 @@ class PlaceData {
     return null;
   }
 
+  /// The typed form of [businessStatus], or `null` when Google returned no
+  /// status or a value this version does not know.
+  ///
+  /// [businessStatus] keeps Google's raw string for forward compatibility.
+  PlaceBusinessStatus? get businessStatusValue {
+    for (final status in PlaceBusinessStatus.values) {
+      if (status.restName == businessStatus?.toUpperCase()) {
+        return status;
+      }
+    }
+    return null;
+  }
+
+  /// The typed form of [regularOpeningHours], or `null` when not returned.
+  PlaceOpeningHours? get regularHours =>
+      _optional(regularOpeningHours, PlaceOpeningHours.fromJson);
+
+  /// The typed form of [currentOpeningHours], or `null` when not returned.
+  PlaceOpeningHours? get currentHours =>
+      _optional(currentOpeningHours, PlaceOpeningHours.fromJson);
+
+  /// The typed form of [regularSecondaryOpeningHours]; empty when not returned.
+  List<PlaceOpeningHours> get regularSecondaryHours =>
+      List<PlaceOpeningHours>.unmodifiable(
+        regularSecondaryOpeningHours.map(PlaceOpeningHours.fromJson),
+      );
+
+  /// The typed form of [currentSecondaryOpeningHours]; empty when not returned.
+  List<PlaceOpeningHours> get currentSecondaryHours =>
+      List<PlaceOpeningHours>.unmodifiable(
+        currentSecondaryOpeningHours.map(PlaceOpeningHours.fromJson),
+      );
+
+  @override
+  String toString() =>
+      'PlaceData(id: $id, displayName: ${displayName?.text}, '
+      'formattedAddress: $formattedAddress)';
+
   /// Creates a [PlaceData] from Places API (New) JSON.
   factory PlaceData.fromJson(Map<String, Object?> json) => PlaceData(
     id: (json['id'] ?? '') as String,
     resourceName: json['name'] as String?,
-    displayName: json['displayName'] == null
-        ? null
-        : LocalizedText.fromJson(json['displayName']),
+    displayName: _optional(json['displayName'], LocalizedText.fromJson),
     formattedAddress: json['formattedAddress'] as String?,
     shortFormattedAddress: json['shortFormattedAddress'] as String?,
     adrFormatAddress: json['adrFormatAddress'] as String?,
@@ -2693,43 +3282,41 @@ class PlaceData {
             ),
           ),
     ),
-    plusCode: json['plusCode'] == null
-        ? null
-        : PlacePlusCode.fromJson(json['plusCode']),
+    plusCode: _optional(json['plusCode'], PlacePlusCode.fromJson),
     location: _parseCoordinates(json['location']),
     viewport: _parseViewport(json['viewport']),
     types: List<String>.unmodifiable(
       ((json['types'] as List?) ?? <Object?>[]).whereType<String>(),
     ),
     primaryType: json['primaryType'] as String?,
-    primaryTypeDisplayName: json['primaryTypeDisplayName'] == null
-        ? null
-        : LocalizedText.fromJson(json['primaryTypeDisplayName']),
-    googleMapsTypeLabel: json['googleMapsTypeLabel'] == null
-        ? null
-        : LocalizedText.fromJson(json['googleMapsTypeLabel']),
+    primaryTypeDisplayName: _optional(
+      json['primaryTypeDisplayName'],
+      LocalizedText.fromJson,
+    ),
+    googleMapsTypeLabel: _optional(
+      json['googleMapsTypeLabel'],
+      LocalizedText.fromJson,
+    ),
     googleMapsUri: json['googleMapsUri'] as String?,
-    googleMapsLinks: json['googleMapsLinks'] == null
-        ? null
-        : PlaceGoogleMapsLinks.fromJson(json['googleMapsLinks']),
+    googleMapsLinks: _optional(
+      json['googleMapsLinks'],
+      PlaceGoogleMapsLinks.fromJson,
+    ),
     websiteUri: json['websiteUri'] as String?,
     nationalPhoneNumber: json['nationalPhoneNumber'] as String?,
     internationalPhoneNumber: json['internationalPhoneNumber'] as String?,
     rating: _toDouble(json['rating']),
     userRatingCount: (json['userRatingCount'] as num?)?.toInt(),
     priceLevel: json['priceLevel'] as String?,
-    priceRange: json['priceRange'] == null
-        ? null
-        : PlacePriceRange.fromJson(json['priceRange']),
+    priceRange: _optional(json['priceRange'], PlacePriceRange.fromJson),
     businessStatus: json['businessStatus'] as String?,
-    openingDate: json['openingDate'] == null
-        ? null
-        : PlaceDate.fromJson(json['openingDate']),
+    openingDate: _optional(json['openingDate'], PlaceDate.fromJson),
     attributions: List<PlaceAttribution>.unmodifiable(
       _jsonList(json['attributions']).map(PlaceAttribution.fromJson),
     ),
     iconMaskBaseUri: json['iconMaskBaseUri'] as String?,
     iconBackgroundColor: json['iconBackgroundColor'] as String?,
+    darkIconBackgroundColor: json['darkIconBackgroundColor'] as String?,
     utcOffsetMinutes: (json['utcOffsetMinutes'] as num?)?.toInt(),
     delivery: json['delivery'] as bool?,
     dineIn: json['dineIn'] as bool?,
@@ -2762,21 +3349,23 @@ class PlaceData {
     regularSecondaryOpeningHours: _deepImmutableJsonMapList(
       json['regularSecondaryOpeningHours'],
     ),
-    timeZone: json['timeZone'] == null
-        ? null
-        : PlaceTimeZone.fromJson(json['timeZone']),
-    editorialSummary: json['editorialSummary'] == null
-        ? null
-        : LocalizedText.fromJson(json['editorialSummary']),
-    paymentOptions: json['paymentOptions'] == null
-        ? null
-        : PlacePaymentOptions.fromJson(json['paymentOptions']),
-    parkingOptions: json['parkingOptions'] == null
-        ? null
-        : PlaceParkingOptions.fromJson(json['parkingOptions']),
-    accessibilityOptions: json['accessibilityOptions'] == null
-        ? null
-        : PlaceAccessibilityOptions.fromJson(json['accessibilityOptions']),
+    timeZone: _optional(json['timeZone'], PlaceTimeZone.fromJson),
+    editorialSummary: _optional(
+      json['editorialSummary'],
+      LocalizedText.fromJson,
+    ),
+    paymentOptions: _optional(
+      json['paymentOptions'],
+      PlacePaymentOptions.fromJson,
+    ),
+    parkingOptions: _optional(
+      json['parkingOptions'],
+      PlaceParkingOptions.fromJson,
+    ),
+    accessibilityOptions: _optional(
+      json['accessibilityOptions'],
+      PlaceAccessibilityOptions.fromJson,
+    ),
     subDestinations: List<PlaceResourceReference>.unmodifiable(
       _jsonList(json['subDestinations']).map(PlaceResourceReference.fromJson),
     ),
@@ -2793,9 +3382,10 @@ class PlaceData {
     ),
     neighborhoodSummary: _deepImmutableJsonMap(json['neighborhoodSummary']),
     consumerAlert: _deepImmutableJsonMap(json['consumerAlert']),
-    transitStation: json['transitStation'] == null
-        ? null
-        : PlaceTransitStation.fromJson(json['transitStation']),
+    transitStation: _optional(
+      json['transitStation'],
+      PlaceTransitStation.fromJson,
+    ),
     pureServiceAreaBusiness: json['pureServiceAreaBusiness'] as bool?,
     movedPlace: json['movedPlace'] as String?,
     movedPlaceId: json['movedPlaceId'] as String?,
@@ -2940,6 +3530,53 @@ class AutocompleteRequest {
   /// over REST, which does return them.
   final bool includeQueryPredictions;
 
+  /// Returns a copy with the given fields replaced.
+  ///
+  /// Omit a parameter to keep the current value. For a nullable field, pass
+  /// `null` to clear it. A wrong type for a nullable parameter throws a
+  /// [TypeError] at run time, not at compile time.
+  AutocompleteRequest copyWith({
+    String? input,
+    Object? sessionToken = _keep,
+    Object? languageCode = _keep,
+    Object? regionCode = _keep,
+    Object? inputOffset = _keep,
+    Object? origin = _keep,
+    Object? locationBias = _keep,
+    Object? locationRestriction = _keep,
+    List<String>? includedPrimaryTypes,
+    List<String>? includedRegionCodes,
+    bool? includePureServiceAreaBusinesses,
+    bool? includeFutureOpeningBusinesses,
+    bool? includeQueryPredictions,
+  }) {
+    return AutocompleteRequest(
+      input: input ?? this.input,
+      sessionToken: _pick<AutocompleteSessionToken>(
+        sessionToken,
+        this.sessionToken,
+      ),
+      languageCode: _pick<String>(languageCode, this.languageCode),
+      regionCode: _pick<String>(regionCode, this.regionCode),
+      inputOffset: _pick<int>(inputOffset, this.inputOffset),
+      origin: _pick<PlaceCoordinates>(origin, this.origin),
+      locationBias: _pick<LocationBias>(locationBias, this.locationBias),
+      locationRestriction: _pick<LocationRestriction>(
+        locationRestriction,
+        this.locationRestriction,
+      ),
+      includedPrimaryTypes: includedPrimaryTypes ?? this.includedPrimaryTypes,
+      includedRegionCodes: includedRegionCodes ?? this.includedRegionCodes,
+      includePureServiceAreaBusinesses:
+          includePureServiceAreaBusinesses ??
+          this.includePureServiceAreaBusinesses,
+      includeFutureOpeningBusinesses:
+          includeFutureOpeningBusinesses ?? this.includeFutureOpeningBusinesses,
+      includeQueryPredictions:
+          includeQueryPredictions ?? this.includeQueryPredictions,
+    );
+  }
+
   /// Validates request invariants before serialization.
   void validate() {
     if (input.trim().isEmpty) {
@@ -3064,6 +3701,30 @@ class PlaceDetailsRequest {
   /// Optional autocomplete session token associated with this place lookup.
   final AutocompleteSessionToken? sessionToken;
 
+  /// Returns a copy with the given fields replaced.
+  ///
+  /// Omit a parameter to keep the current value. For a nullable field, pass
+  /// `null` to clear it. A wrong type for a nullable parameter throws a
+  /// [TypeError] at run time, not at compile time.
+  PlaceDetailsRequest copyWith({
+    String? placeId,
+    Set<PlaceField>? fields,
+    Object? languageCode = _keep,
+    Object? regionCode = _keep,
+    Object? sessionToken = _keep,
+  }) {
+    return PlaceDetailsRequest(
+      placeId: placeId ?? this.placeId,
+      fields: fields ?? this.fields,
+      languageCode: _pick<String>(languageCode, this.languageCode),
+      regionCode: _pick<String>(regionCode, this.regionCode),
+      sessionToken: _pick<AutocompleteSessionToken>(
+        sessionToken,
+        this.sessionToken,
+      ),
+    );
+  }
+
   /// Validates the place identifier, field mask, and optional session token.
   void validate() {
     if (placeId.trim().isEmpty) {
@@ -3110,6 +3771,23 @@ class TimeZoneRequest {
 
   /// Optional BCP-47 language code for localized time-zone names.
   final String? languageCode;
+
+  /// Returns a copy with the given fields replaced.
+  ///
+  /// Omit a parameter to keep the current value. For a nullable field, pass
+  /// `null` to clear it. A wrong type for a nullable parameter throws a
+  /// [TypeError] at run time, not at compile time.
+  TimeZoneRequest copyWith({
+    PlaceCoordinates? location,
+    Object? timestamp = _keep,
+    Object? languageCode = _keep,
+  }) {
+    return TimeZoneRequest(
+      location: location ?? this.location,
+      timestamp: _pick<DateTime>(timestamp, this.timestamp),
+      languageCode: _pick<String>(languageCode, this.languageCode),
+    );
+  }
 
   /// Validates coordinates before a Time Zone request is sent.
   void validate() => location.validate(operation: PlacesOperation.timeZone);
@@ -3234,6 +3912,57 @@ class TextSearchRequest {
   /// Ranking behavior for text-search results.
   final SearchByTextRankPreference rankPreference;
 
+  /// Returns a copy with the given fields replaced.
+  ///
+  /// Omit a parameter to keep the current value. For a nullable field, pass
+  /// `null` to clear it. A wrong type for a nullable parameter throws a
+  /// [TypeError] at run time, not at compile time.
+  TextSearchRequest copyWith({
+    String? textQuery,
+    Set<PlaceField>? fields,
+    Object? languageCode = _keep,
+    Object? regionCode = _keep,
+    Object? includedType = _keep,
+    bool? strictTypeFiltering,
+    Object? locationBias = _keep,
+    Object? locationRestriction = _keep,
+    Object? pageSize = _keep,
+    Object? pageToken = _keep,
+    List<PlacePriceLevel>? priceLevels,
+    bool? includePureServiceAreaBusinesses,
+    bool? includeFutureOpeningBusinesses,
+    Object? maxResultCount = _keep,
+    Object? minRating = _keep,
+    Object? openNow = _keep,
+    SearchByTextRankPreference? rankPreference,
+  }) {
+    return TextSearchRequest(
+      textQuery: textQuery ?? this.textQuery,
+      fields: fields ?? this.fields,
+      languageCode: _pick<String>(languageCode, this.languageCode),
+      regionCode: _pick<String>(regionCode, this.regionCode),
+      includedType: _pick<String>(includedType, this.includedType),
+      strictTypeFiltering: strictTypeFiltering ?? this.strictTypeFiltering,
+      locationBias: _pick<LocationBias>(locationBias, this.locationBias),
+      locationRestriction: _pick<LocationRestriction>(
+        locationRestriction,
+        this.locationRestriction,
+      ),
+      pageSize: _pick<int>(pageSize, this.pageSize),
+      pageToken: _pick<String>(pageToken, this.pageToken),
+      priceLevels: priceLevels ?? this.priceLevels,
+      includePureServiceAreaBusinesses:
+          includePureServiceAreaBusinesses ??
+          this.includePureServiceAreaBusinesses,
+      includeFutureOpeningBusinesses:
+          includeFutureOpeningBusinesses ?? this.includeFutureOpeningBusinesses,
+      maxResultCount: _pick<int>(maxResultCount, this.maxResultCount),
+      minRating: _pick<double>(minRating, this.minRating),
+      openNow: _pick<bool>(openNow, this.openNow),
+      rankPreference: rankPreference ?? this.rankPreference,
+    );
+  }
+
   /// Validates request invariants before serialization.
   ///
   /// Throws [PlacesException] if [textQuery] is empty or if both
@@ -3352,7 +4081,10 @@ class TextSearchRequest {
 
 @immutable
 /// One page returned by Places Text Search (New).
-class TextSearchPage {
+class TextSearchPage with _Value {
+  @override
+  List<Object?> get _props => <Object?>[results, nextPageToken, searchUri];
+
   /// Creates an immutable text-search page.
   TextSearchPage({
     required List<PlaceData> results,
@@ -3440,6 +4172,40 @@ class NearbySearchRequest {
 
   /// Ranking behavior for nearby results.
   final SearchNearbyRankPreference rankPreference;
+
+  /// Returns a copy with the given fields replaced.
+  ///
+  /// Omit a parameter to keep the current value. For a nullable field, pass
+  /// `null` to clear it. A wrong type for a nullable parameter throws a
+  /// [TypeError] at run time, not at compile time.
+  NearbySearchRequest copyWith({
+    LocationRestriction? locationRestriction,
+    Set<PlaceField>? fields,
+    Object? languageCode = _keep,
+    Object? regionCode = _keep,
+    List<String>? includedTypes,
+    List<String>? excludedTypes,
+    List<String>? includedPrimaryTypes,
+    List<String>? excludedPrimaryTypes,
+    Object? maxResultCount = _keep,
+    bool? includeFutureOpeningBusinesses,
+    SearchNearbyRankPreference? rankPreference,
+  }) {
+    return NearbySearchRequest(
+      locationRestriction: locationRestriction ?? this.locationRestriction,
+      fields: fields ?? this.fields,
+      languageCode: _pick<String>(languageCode, this.languageCode),
+      regionCode: _pick<String>(regionCode, this.regionCode),
+      includedTypes: includedTypes ?? this.includedTypes,
+      excludedTypes: excludedTypes ?? this.excludedTypes,
+      includedPrimaryTypes: includedPrimaryTypes ?? this.includedPrimaryTypes,
+      excludedPrimaryTypes: excludedPrimaryTypes ?? this.excludedPrimaryTypes,
+      maxResultCount: _pick<int>(maxResultCount, this.maxResultCount),
+      includeFutureOpeningBusinesses:
+          includeFutureOpeningBusinesses ?? this.includeFutureOpeningBusinesses,
+      rankPreference: rankPreference ?? this.rankPreference,
+    );
+  }
 
   /// Validates documented Nearby Search limits and filter conflicts.
   void validate() {
@@ -3598,6 +4364,52 @@ void _validateArea(
   }
 }
 
+/// Marks a `copyWith` parameter as not passed, so `null` can mean "clear".
+const Object _keep = Object();
+
+T? _pick<T>(Object? value, T? current) =>
+    identical(value, _keep) ? current : value as T?;
+
+/// Parses [source] with [parse], or returns `null` when it is absent.
+T? _optional<T>(Object? source, T Function(Object?) parse) =>
+    source == null ? null : parse(source);
+
+/// Value equality over a class's [_props], with collections compared by
+/// content. A subclass or a different type is never equal.
+mixin _Value {
+  List<Object?> get _props;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is _Value &&
+          other.runtimeType == runtimeType &&
+          _deepEquals(_props, other._props);
+
+  @override
+  int get hashCode => Object.hash(runtimeType, _deepHash(_props));
+}
+
+bool _deepEquals(Object? a, Object? b) => switch ((a, b)) {
+  (final List<Object?> a, final List<Object?> b) =>
+    a.length == b.length &&
+        Iterable<int>.generate(a.length).every((i) => _deepEquals(a[i], b[i])),
+  (final Map<Object?, Object?> a, final Map<Object?, Object?> b) =>
+    a.length == b.length &&
+        a.keys.every((k) => b.containsKey(k) && _deepEquals(a[k], b[k])),
+  (final Set<Object?> a, final Set<Object?> b) => setEquals(a, b),
+  _ => a == b,
+};
+
+int _deepHash(Object? value) => switch (value) {
+  final List<Object?> list => Object.hashAll(list.map(_deepHash)),
+  final Map<Object?, Object?> map => Object.hashAllUnordered(
+    map.entries.map((e) => Object.hash(e.key, _deepHash(e.value))),
+  ),
+  final Set<Object?> set => Object.hashAllUnordered(set),
+  _ => value.hashCode,
+};
+
 Map<String, Object?>? _jsonMap(Object? source) {
   if (source is! Map<Object?, Object?>) {
     return null;
@@ -3636,6 +4448,9 @@ List<Map<String, Object?>> _deepImmutableJsonMapList(Object? source) {
     _jsonList(source).map(_deepImmutableJsonMap).whereType(),
   );
 }
+
+List<String> _strings(Object? source) =>
+    List<String>.unmodifiable(_jsonList(source).whereType<String>());
 
 double? _toDouble(Object? value) {
   if (value is num) {

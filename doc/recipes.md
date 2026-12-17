@@ -15,10 +15,13 @@ Task-by-task guides for `google_places_sdk_flutter`, beyond the
 - [Build your own autocomplete UI](#build-your-own-autocomplete-ui)
 - [Show the distance from the user's location](#show-the-distance-from-the-users-location)
 - [Show place photos](#show-place-photos)
+- [Know whether a place is open](#know-whether-a-place-is-open)
+- [Test code that uses the widgets](#test-code-that-uses-the-widgets)
 - [Cancel work that is no longer needed](#cancel-work-that-is-no-longer-needed)
 - [Secure proxy and platform identity](#secure-proxy-and-platform-identity)
 - [Typed errors and HTTP ownership](#typed-errors-and-http-ownership)
 - [Common widget options](#common-widget-options)
+- [Troubleshooting](#troubleshooting)
 
 ## Use the field inside a Form
 
@@ -157,6 +160,10 @@ PlacesAutocompleteField(
 )
 ```
 
+`PlacesAutocompleteController` used without a widget and `PlacesClient` send only
+what they are given; unset, Google picks (the browser's language on web, English
+elsewhere). Pass `PlacesAutocompleteOptions(languageCode: 'he')` there.
+
 To change one string, set only that one; the rest stay in the same language:
 
 ```dart
@@ -195,12 +202,18 @@ strings: const PlacesStrings(distanceUnits: PlacesDistanceUnits.metric),
 ### The result language is separate
 
 This is only the widgets' own text. The language of place names and addresses
-Google returns is `languageCode`:
+Google returns is `languageCode`. Leave it unset and the field, form field and
+`show()` send the app's language with its region (`pt-PT`, `en-GB`, `ja-JP`
+even where no labels exist), from `PlacesStrings.locale` if set, else the app's
+`Localizations`; the script subtag is kept, so `zh_Hant` asks for Traditional characters. A
+locale switch applies from the next request, and `selectionLanguageCode` follows
+the resolved value. Set `languageCode` only to override it:
 
 ```dart
 PlacesAutocompleteField(
   apiKey: apiKey,
-  languageCode: 'he',
+  // Hebrew labels, English place names and addresses.
+  languageCode: 'en',
   strings: const PlacesStrings(locale: Locale('he')),
 )
 ```
@@ -399,11 +412,7 @@ PlacesAutocompleteField(
                         const Divider(height: 1),
                   ),
                 ),
-                if (view.attribution case final attribution?)
-                  Padding(
-                    padding: const EdgeInsets.all(8),
-                    child: attribution,
-                  ),
+                ?view.attribution,
               ],
             ),
           )
@@ -415,8 +424,11 @@ PlacesAutocompleteField(
 Put `view.items` in your list rather than building rows yourself, so arrow
 keys keep the highlighted row in view. Inline, the area floats over the page
 with the field's width and whatever height is left above the keyboard, so make
-it scroll. Keep `view.attribution` beside the results: Google requires
-attribution beside its data when no Google map is shown.
+it scroll. Keep `view.attribution` — the Google Maps logo, which carries its own clear
+space — in the same container as the results: Google requires it beside its
+data when no Google map is shown
+([attribution](https://developers.google.com/maps/documentation/places/web-service/place-autocomplete#attribution),
+[logo rules](https://developers.google.com/maps/documentation/places/web-service/policies#logo)).
 
 **4. Build the field.** `fieldBuilder` replaces the text field. It must use the
 `controller` and `focusNode` it is given and call `onChanged` when the user
@@ -502,6 +514,8 @@ PlacesAutocompleteField(
   ),
 )
 ```
+
+Outside a coloured `Material`, as in this footer, the logo follows the theme's brightness.
 
 `onSuffixTap: field.onClear ?? () {}` matters. Without a callback,
 `CupertinoSearchTextField` clears the text itself and reports it as an edit,
@@ -683,7 +697,7 @@ class _PlaceSearchState extends State<PlaceSearch> {
   session; `dispose()` does it too.
 - Search and selection settings go in `options`, under the widgets' names:
   `PlacesAutocompleteController(apiKey: key, options: PlacesAutocompleteOptions(regionCode: 'us'))`.
-- Google's policies require its attribution where you show its suggestions without a Google map;
+- Google's policies require its Google Maps logo where you show its suggestions without a Google map;
   see [Places policies](https://developers.google.com/maps/documentation/places/web-service/policies).
 
 Pass `client:` instead of `apiKey:` to share a client; the controller never closes one it was
@@ -1026,6 +1040,151 @@ with `apiKey:` the key is sent from the browser, and under `proxyOnly` the
 widget needs a proxy client. See the
 [security guide](security_and_transports.md#photos-and-time-zone).
 
+## Know whether a place is open
+
+Add `PlaceField.currentOpeningHours` (Enterprise tier; see
+[Costs](costs.md)) to the fields you request, then read the typed hours:
+
+```dart
+PlacesAutocompleteField(
+  apiKey: apiKey,
+  selectionFields: {
+    ...PlaceFieldPresets.address,
+    PlaceField.businessStatus,
+    PlaceField.currentOpeningHours,
+  },
+  onSelection: (selection) {
+    final place = selection.place;
+    final hours = place?.currentHours;
+    if (place?.businessStatusValue == PlaceBusinessStatus.closedPermanently) {
+      debugPrint('Closed for good');
+    } else if (hours?.openNow == true) {
+      debugPrint('Open now');
+    } else if (hours?.nextOpenTime case final next?) {
+      debugPrint('Opens ${next.toLocal()}'); // nextOpenTime is UTC
+    }
+  },
+)
+```
+
+`regularHours` is the usual weekly schedule (`PlaceField.regularOpeningHours`);
+`currentHours` is the next seven days, with holidays applied. A period with no
+`close` is open around the clock, and `day` counts from 0 for Sunday. On web,
+Maps JavaScript returns only `periods` and `weekdayDescriptions`, so for
+`openNow`, `nextOpenTime` and special days use a client that goes over HTTP.
+
+## Test code that uses the widgets
+
+`PlacesClient.fake` answers from data you give it: no network, no key, and it
+works on every platform, including `flutter test --platform chrome`. Pass it as
+`client:` and drive the widget as a user would:
+
+```dart
+import 'package:flutter_test/flutter_test.dart';
+import 'package:google_places_sdk_flutter/google_places_sdk_flutter.dart';
+import 'package:material_ui/material_ui.dart';
+
+void main() {
+  testWidgets('picking a place returns its details', (tester) async {
+    PlaceSelection? picked;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PlacesAutocompleteField(
+            client: PlacesClient.fake(
+              places: const [
+                PlaceData(
+                  id: 'central-park',
+                  displayName: LocalizedText(text: 'Central Park'),
+                  formattedAddress: 'New York, NY, USA',
+                ),
+              ],
+            ),
+            onSelection: (selection) => picked = selection,
+          ),
+        ),
+      ),
+    );
+
+    await tester.enterText(find.byType(TextField), 'central');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Central Park'));
+    await tester.pumpAndSettle();
+
+    expect(picked?.place?.formattedAddress, 'New York, NY, USA');
+  });
+}
+```
+
+In an app still on `package:flutter/material.dart`, import that instead and find the
+field with `find.byType(EditableText)`, because `find.byType(TextField)` matches
+`material_ui`'s `TextField` only.
+
+Typing `central` lists the places whose suggestion text contains it, ignoring
+case. Give `suggestions:` to control the rows yourself, including query
+suggestions:
+
+```dart
+final client = PlacesClient.fake(
+  places: const [PlaceData(id: 'central-park')],
+  suggestions: const [
+    PlaceSuggestion(
+      placeId: 'central-park',
+      placeResourceName: 'places/central-park',
+      fullText: StructuredText(text: 'Central Park'),
+      primaryText: StructuredText(text: 'Central Park'),
+    ),
+  ],
+);
+```
+
+A pick fetches the whole place by its id, so an id with no place behaves as it
+does with Google: a `PlacesException` of kind `googleApi`, status 404, code
+`NOT_FOUND`. That is how to test your error handling:
+
+```dart
+test('an unknown place is reported', () async {
+  final client = PlacesClient.fake();
+  await expectLater(
+    client.fetchPlaceById('missing'),
+    throwsA(
+      isA<PlacesException>()
+          .having((e) => e.kind, 'kind', PlacesErrorKind.googleApi)
+          .having((e) => e.code, 'code', 'NOT_FOUND'),
+    ),
+  );
+});
+```
+
+Photos, time zones and searches are not faked and fail with an
+unsupported-operation error, so a test that turns on `fetchTimeZoneOnSelection`
+sees that error on selection. When you need more, write a transport: extend
+`PlacesTransport`, override only what your test touches, and pass it to
+`PlacesClient.custom`:
+
+```dart
+final class _Transport extends PlacesTransport {
+  @override
+  Future<List<AutocompleteSuggestion>> autocompleteSuggestions(
+    AutocompleteRequest request, {
+    PlacesCancellationToken? cancellationToken,
+  }) async => const [];
+
+  @override
+  Future<PlaceData> fetchPlace(
+    PlaceDetailsRequest request, {
+    PlacesCancellationToken? cancellationToken,
+  }) async => PlaceData(id: request.placeId);
+}
+
+final client = PlacesClient.custom(transport: _Transport());
+```
+
+Those two overrides are all the widgets need. The same class can route requests
+through your own backend in production; see the
+[transport guide](security_and_transports.md#custom-transports-placestransport).
+Faking at the `http.Client` level does not work on web, so prefer these.
+
 ## Cancel work that is no longer needed
 
 Every client operation accepts an optional cancellation token:
@@ -1065,26 +1224,42 @@ The proxy must authenticate clients, allowlist operations, enforce quotas, and
 add its restricted Google credential server-side. The package never forwards a
 Google key to configured proxy endpoints.
 
-For a key restricted to your Android or iOS app, send the app's identity. A
-client made from a widget's `apiKey:` cannot, so build one and pass it as
-`client:`:
+For a key restricted to your Android or iOS app, pass the app's identity next to
+the key. A key carries one application restriction
+([Google](https://docs.cloud.google.com/docs/authentication/api-keys)), so each
+platform's build passes its own key with `--dart-define=GOOGLE_MAPS_API_KEY=...`; the
+identity is the one value that stays the same, and web and desktop send nothing:
+
+```dart
+PlacesAutocompleteField(
+  apiKey: const String.fromEnvironment('GOOGLE_MAPS_API_KEY'),
+  applicationIdentity: const PlacesApplicationIdentity.app(
+    android: (packageName: 'com.example.app', certificateSha1: 'AA:BB:CC:…'),
+    iosBundleId: 'com.example.app',
+  ),
+)
+```
+
+The same parameter is on `PlacesAutocompleteFormField`, `PlacesAutocompleteOverlay`
+and its `show()`, `PlacesAutocompleteController` and `PlacePhotoView`. When you
+share one `client:`, set it on the client instead:
 
 ```dart
 final client = PlacesClient(
-  apiKey: apiKey,
+  apiKey: const String.fromEnvironment('GOOGLE_MAPS_API_KEY'),
   options: const PlacesClientOptions(
-    applicationIdentity: PlacesApplicationIdentity.android(
-      'com.example.app',
-      'BB:0D:AC:74:D3:21:E1:43:67:71:9B:62:91:AF:A1:66:6E:44:5D:75',
+    applicationIdentity: PlacesApplicationIdentity.app(
+      android: (packageName: 'com.example.app', certificateSha1: 'AA:BB:CC:…'),
+      iosBundleId: 'com.example.app',
     ),
   ),
 );
 ```
 
-`PlacesApplicationIdentity.ios(bundleIdentifier)` is the iOS equivalent, and
 `PlacesProxyConfiguration` can combine Maps JavaScript with a proxy fallback on
 web. See [Security and transport configuration](security_and_transports.md) for
-the setup guide, transport matrix, CSP options, and direct-fallback risks.
+the setup guide, the platform table, the transport matrix, CSP options, and
+direct-fallback risks.
 
 ## Typed errors and HTTP ownership
 
@@ -1133,7 +1308,8 @@ final client = PlacesClient(
 );
 ```
 
-HTTP client injection is unsupported on web.
+HTTP client injection is unsupported on web. To fake the package in tests, use
+[`PlacesClient.fake`](#test-code-that-uses-the-widgets).
 
 ## Common widget options
 
@@ -1163,3 +1339,19 @@ field.
 widget's own text; see
 [Change or translate the widget's text](#change-or-translate-the-widgets-text).
 `fieldMode` belongs to the field widgets; `show()` takes `mode` instead.
+
+## Troubleshooting
+
+The widget shows a short error message. Pass `onError: (error) => debugPrint('$error')` to see the
+`PlacesException`, which carries Google's own explanation.
+
+| Symptom | Fix |
+| --- | --- |
+| `HTTP 403, PERMISSION_DENIED`: "Places API (New) has not been used in project…" | Enable **Places API (New)** for the key's project. The legacy Places API is a different API and cannot be enabled on new projects. |
+| `HTTP 403, PERMISSION_DENIED` mentioning billing | Enable billing on the Google Cloud project. |
+| `HTTP 403, PERMISSION_DENIED`: "Requests from this Android client application…" or "…iOS client application… are blocked" | The key is restricted to your app but the request carried no identity. Pass `applicationIdentity:` — see [Restricted API keys](../README.md#restricted-api-keys). |
+| On web, including `--wasm` builds, nothing loads and the browser console shows `ApiNotActivatedMapError` or `RefererNotAllowedMapError` | Enable the **Maps JavaScript API**, and add your site to the key's website restrictions. Wasm builds use it from `0.7.0` on. |
+| `REQUEST_DENIED` from a time-zone lookup | Enable the **Time Zone API** for the key, or turn off `fetchTimeZoneOnSelection`. |
+| `place.photos` is always empty | Photos are not in the default fields. Add `PlaceField.photos` to `selectionFields`, as shown in [Show place photos](#show-place-photos). |
+| Coming from the legacy Places API | See [Coming from the legacy Places API](coming_from_legacy_places_api.md). |
+| `place.displayName` is `null` | It is a Pro field, not in the default. Use `selection.suggestion.primaryText.text`, or add `PlaceField.displayName`. |

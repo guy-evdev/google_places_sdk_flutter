@@ -30,7 +30,12 @@ class PlacesAutocompleteOptions {
     this.selectionTimeZoneLanguageCode,
   }) : assert(minInputLength >= 1, 'minInputLength must be at least 1.');
 
-  /// See [PlacesAutocompleteField.languageCode].
+  /// Language of Google's results; see [PlacesAutocompleteField.languageCode].
+  ///
+  /// A controller used without a widget sends only this value, since it has
+  /// no `BuildContext` to read the app's `Locale` from. Unset, Google picks
+  /// the language: the browser's on web, English elsewhere. Used by a widget,
+  /// the widget's own value applies, which defaults to the app's language.
   final String? languageCode;
 
   /// See [PlacesAutocompleteField.regionCode].
@@ -189,6 +194,11 @@ class PlacesAutocompleteController extends ChangeNotifier {
   /// [PlacesClient] and closes it in [dispose], or a [client] you own, which
   /// it never closes. A controller used only by a widget needs neither.
   ///
+  /// For a key restricted to your Android or iOS app, pass
+  /// `applicationIdentity` with [apiKey]; the client made from the key sends
+  /// it (see [PlacesAutocompleteField.applicationIdentity]). With a [client],
+  /// set the identity in that client's [PlacesClientOptions] instead.
+  ///
   /// Pass your own [textController] or [focusNode] to share them with the
   /// rest of your UI; the controller does not dispose them. [initialText]
   /// seeds the text controller the controller creates, so it cannot be
@@ -200,10 +210,16 @@ class PlacesAutocompleteController extends ChangeNotifier {
     FocusNode? focusNode,
     PlacesClient? client,
     String? apiKey,
+    PlacesApplicationIdentity? applicationIdentity,
     this._options = const PlacesAutocompleteOptions(),
   }) : assert(
          client == null || apiKey == null,
          'Pass client or apiKey, not both.',
+       ),
+       assert(
+         applicationIdentity == null || apiKey != null,
+         'Pass applicationIdentity with apiKey. With a client, set it in that '
+         "client's PlacesClientOptions.",
        ),
        assert(
          textController == null || initialText.isEmpty,
@@ -215,7 +231,15 @@ class PlacesAutocompleteController extends ChangeNotifier {
        focusNode = focusNode ?? FocusNode(),
        _ownsFocusNode = focusNode == null,
        _ownClient =
-           client ?? (apiKey == null ? null : PlacesClient(apiKey: apiKey)),
+           client ??
+           (apiKey == null
+               ? null
+               : PlacesClient(
+                   apiKey: apiKey,
+                   options: PlacesClientOptions(
+                     applicationIdentity: applicationIdentity,
+                   ),
+                 )),
        _ownsClient = client == null && apiKey != null;
 
   /// The text being searched for.

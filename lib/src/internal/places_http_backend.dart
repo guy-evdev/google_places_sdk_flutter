@@ -11,7 +11,7 @@ import 'places_response.dart';
 import 'proxy_transport.dart';
 
 /// Places backend over HTTP, using an `http.Client`.
-class PlacesHttpBackend implements PlacesBackend {
+final class PlacesHttpBackend extends PlacesBackend {
   /// Creates the backend; throws a configuration error for conflicting or unsupported
   /// options.
   PlacesHttpBackend({

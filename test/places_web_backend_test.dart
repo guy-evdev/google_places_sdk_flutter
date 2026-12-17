@@ -3,6 +3,7 @@ library;
 
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_places_sdk_flutter/google_places_sdk_flutter.dart';
 import 'package:google_places_sdk_flutter/src/internal/places_web_backend.dart';
@@ -168,6 +169,15 @@ void main() {
       );
     });
 
+    test('passes a language tag with its region through unchanged', () {
+      expect(
+        webAutocompleteRequest(
+          const AutocompleteRequest(input: 'Empire', languageCode: 'pt-PT'),
+        )['language'],
+        'pt-PT',
+      );
+    });
+
     test('keeps an inputOffset inside the input', () {
       expect(
         webAutocompleteRequest(
@@ -305,57 +315,71 @@ void main() {
     );
   });
 
-  group('REST fallback trigger', () {
-    // These are the exact messages Google's Maps JavaScript Places library
-    // emits today for an unsupported field set. They are pinned deliberately:
-    // Google ships on a weekly channel, and a reword used to silently disable
-    // the HTTP fallback for every web user. If one of these fails, Google
-    // changed its wording — widen shouldFallbackToHttp, do not delete the case.
-    const pinnedGoogleMessages = <String>[
-      'Error: Unknown fields requested: foo',
-      'InvalidValueError: in property fields: unknown field',
-    ];
+  group('a cross-platform identity on web', () {
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
 
-    for (final message in pinnedGoogleMessages) {
-      test('falls back for the current Google wording: $message', () {
-        expect(shouldFallbackToHttp(Exception(message)), isTrue);
+    // A phone's browser reports Android or iOS as defaultTargetPlatform; the
+    // identity must still send nothing and raise nothing there.
+    for (final platform in <TargetPlatform>[
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+      TargetPlatform.macOS,
+    ]) {
+      test('sends no header on ${platform.name}', () async {
+        debugDefaultTargetPlatformOverride = platform;
+        late http.Request sentRequest;
+        final backend = PlacesWebBackend(
+          apiKey: 'browser-key',
+          options: const PlacesClientOptions(
+            applicationIdentity: PlacesApplicationIdentity.app(
+              android: (
+                packageName: 'com.example.places',
+                certificateSha1:
+                    'BB:0D:AC:74:D3:21:E1:43:67:71:9B:62:91:AF:A1:66:6E:44:5D:75',
+              ),
+              iosBundleId: 'com.example.places',
+            ),
+          ),
+          httpClient: MockClient((request) async {
+            sentRequest = request;
+            return http.Response(
+              '{"name":"places/p/photos/x/media",'
+              '"photoUri":"https://example.test/photo"}',
+              200,
+            );
+          }),
+        );
+
+        await backend.fetchPhotoMedia(
+          const PhotoMediaRequest(name: 'places/p/photos/x', maxWidthPx: 100),
+        );
+
+        expect(sentRequest.headers['X-Goog-Api-Key'], 'browser-key');
+        expect(sentRequest.headers, isNot(contains('X-Android-Package')));
+        expect(sentRequest.headers, isNot(contains('X-Android-Cert')));
+        expect(sentRequest.headers, isNot(contains('X-Ios-Bundle-Identifier')));
+        await backend.close();
       });
     }
 
-    test('falls back for plausible rewordings of the same failure', () {
-      const rewordings = <String>[
-        'InvalidValueError: unknown field "reviews" in property fields',
-        'UNKNOWN FIELDS REQUESTED: bar',
-        'InvalidValueError: in property fields: not a valid value',
-        'Error: unsupported field in fields list',
-        'InvalidValueError: unexpected property in fields',
-      ];
-
-      for (final message in rewordings) {
-        expect(
-          shouldFallbackToHttp(Exception(message)),
-          isTrue,
-          reason: message,
-        );
-      }
-    });
-
-    test('does not fall back for unrelated JavaScript failures', () {
-      const unrelated = <String>[
-        'ApiTargetBlockedMapError',
-        'RefererNotAllowedMapError',
-        'Error: network request failed',
-        'InvalidValueError: in property locationBias: not a valid value',
-        'OVER_QUERY_LIMIT',
-      ];
-
-      for (final message in unrelated) {
-        expect(
-          shouldFallbackToHttp(Exception(message)),
-          isFalse,
-          reason: message,
-        );
-      }
+    test('is still validated', () {
+      expect(
+        () => PlacesWebBackend(
+          apiKey: 'browser-key',
+          options: const PlacesClientOptions(
+            applicationIdentity: PlacesApplicationIdentity.app(
+              iosBundleId: 'not a bundle id',
+            ),
+          ),
+        ),
+        throwsA(
+          isA<PlacesException>().having(
+            (error) => error.code,
+            'code',
+            'invalid_ios_bundle_identifier',
+          ),
+        ),
+      );
     });
   });
 }

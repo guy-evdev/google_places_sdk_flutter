@@ -1,6 +1,3 @@
-/// @docImport '../places_client_options.dart';
-library;
-
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -8,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/place_models.dart';
 import '../places_cancellation_token.dart';
 import '../places_client.dart';
+import '../places_client_options.dart';
 import 'photo_links.dart';
 import 'places_design_scope.dart';
 import 'places_photo_attribution.dart';
@@ -137,12 +135,14 @@ class PlacePhotoViewData {
 class PlacePhotoView extends StatefulWidget {
   /// Creates a widget that shows [photo].
   ///
-  /// Pass exactly one of [client] and [apiKey].
+  /// Pass exactly one of [client] and [apiKey], and [applicationIdentity]
+  /// only with [apiKey].
   const PlacePhotoView({
     super.key,
     required this.photo,
     this.client,
     this.apiKey,
+    this.applicationIdentity,
     this.width,
     this.height,
     this.maxWidthPx,
@@ -154,6 +154,11 @@ class PlacePhotoView extends StatefulWidget {
   }) : assert(
          (client == null) != (apiKey == null),
          'Pass exactly one of client or apiKey.',
+       ),
+       assert(
+         applicationIdentity == null || apiKey != null,
+         'Pass applicationIdentity with apiKey. With a client, set it in that '
+         "client's PlacesClientOptions.",
        ),
        assert(
          width == null || (width > 0 && width < double.infinity),
@@ -184,12 +189,22 @@ class PlacePhotoView extends StatefulWidget {
   /// client.
   ///
   /// The widget creates `PlacesClient(apiKey: apiKey)` with default
-  /// [PlacesClientOptions], closes it when disposed, and replaces it if the key
-  /// changes. A key restricted to your Android or iOS app needs
-  /// [PlacesClientOptions.applicationIdentity]: pass a [client] built with it.
-  /// On web the key is sent from the browser in a REST request; to keep it
-  /// off the device, pass a [client] made with [PlacesClient.proxy].
+  /// [PlacesClientOptions] apart from [applicationIdentity], closes it when
+  /// disposed, and replaces it if the key changes. That client calls Google
+  /// directly, never a proxy. On web the key is sent from the browser in a
+  /// REST request; to keep it off the device, pass a [client] made with
+  /// [PlacesClient.proxy].
   final String? apiKey;
+
+  /// Identifies the app to Google, for an [apiKey] restricted to your
+  /// Android or iOS app. With [PlacesApplicationIdentity.app] the Android
+  /// headers are sent on Android, the iOS header on iOS, and nothing on web
+  /// or desktop. Changing it replaces the widget's client, as changing
+  /// [apiKey] does.
+  ///
+  /// Only with [apiKey]: when passing a [client], set the identity in that
+  /// client's [PlacesClientOptions.applicationIdentity] instead.
+  final PlacesApplicationIdentity? applicationIdentity;
 
   /// Width of the image in logical pixels.
   ///
@@ -261,7 +276,12 @@ class _PlacePhotoViewState extends State<PlacePhotoView> {
 
   void _createOwnedClient() {
     _ownedClient = widget.client == null
-        ? PlacesClient(apiKey: widget.apiKey!)
+        ? PlacesClient(
+            apiKey: widget.apiKey!,
+            options: PlacesClientOptions(
+              applicationIdentity: widget.applicationIdentity,
+            ),
+          )
         : null;
   }
 
@@ -285,7 +305,9 @@ class _PlacePhotoViewState extends State<PlacePhotoView> {
   void didUpdateWidget(PlacePhotoView oldWidget) {
     super.didUpdateWidget(oldWidget);
     final clientChanged =
-        oldWidget.client != widget.client || oldWidget.apiKey != widget.apiKey;
+        oldWidget.client != widget.client ||
+        oldWidget.apiKey != widget.apiKey ||
+        oldWidget.applicationIdentity != widget.applicationIdentity;
     final retiredClient = clientChanged ? _ownedClient : null;
     if (clientChanged) {
       _createOwnedClient();

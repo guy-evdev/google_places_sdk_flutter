@@ -29,6 +29,7 @@ Map<String, String> _fields(PlacesStrings s) => <String, String>{
   'searchHint': s.searchHint,
   'loadingText': s.loadingText,
   'noResultsText': s.noResultsText,
+  'resultsAvailableLabel': s.resultsAvailableLabel,
   'errorText': s.errorText,
   'retryText': s.retryText,
   'poweredByGoogleLabel': s.poweredByGoogleLabel,
@@ -47,8 +48,13 @@ Map<String, String> _fields(PlacesStrings s) => <String, String>{
 };
 
 /// Strings a language legitimately writes as English does: the
-/// international unit symbols. Listed by (language, field), never by value.
+/// international unit symbols, and the logo's label. Listed by (language,
+/// field), never by value.
 final _sameAsEnglish = <(String, String)>{
+  // Google: "Include an accessibility label with the text Google Maps."
+  // https://developers.google.com/maps/documentation/places/web-service/policies#logo
+  for (final language in <String>['he', 'ar', 'ru', 'fr', 'de', 'es', 'pt'])
+    (language, 'poweredByGoogleLabel'),
   ('fr', 'distanceUnitMeters'),
   ('fr', 'distanceUnitKilometers'),
   ('fr', 'distanceUnitMiles'),
@@ -109,6 +115,39 @@ class _ImplementedStrings implements PlacesStrings {
 }
 
 void main() {
+  group('resultsAvailableLabel', () {
+    const expected = <String, String>{
+      'en': 'Search results available',
+      'he': 'תוצאות חיפוש זמינות',
+      'ar': 'نتائج البحث متاحة',
+      'ru': 'Результаты поиска доступны',
+      'fr': 'Résultats de recherche disponibles',
+      'de': 'Suchergebnisse verfügbar',
+      'es': 'Resultados de búsqueda disponibles',
+      'pt': 'Resultados da pesquisa disponíveis',
+    };
+
+    for (final MapEntry(key: language, value: text) in expected.entries) {
+      testWidgets('$language says "$text"', (tester) async {
+        final resolved = await _resolve(tester, Locale(language));
+        expect(resolved.resultsAvailableLabel, text);
+        // No digit, so no plural forms are ever needed.
+        expect(text, isNot(contains(RegExp(r'\d'))));
+      });
+    }
+
+    testWidgets('an override wins in every language', (tester) async {
+      for (final language in expected.keys) {
+        final resolved = await _resolve(
+          tester,
+          Locale(language),
+          const PlacesStrings(resultsAvailableLabel: 'Ready'),
+        );
+        expect(resolved.resultsAvailableLabel, 'Ready');
+      }
+    });
+  });
+
   testWidgets('a subclass is shown as-is, with its locale resolved', (
     tester,
   ) async {

@@ -18,7 +18,7 @@ import 'package:google_places_sdk_flutter/src/internal/backend.dart';
 import 'package:google_places_sdk_flutter/src/widgets/places_design_scope.dart';
 import 'package:material_ui/material_ui.dart';
 
-class _FakeBackend implements PlacesBackend {
+base class _FakeBackend extends PlacesBackend {
   @override
   Future<List<PlaceSuggestion>> autocomplete(
     AutocompleteRequest request, {
@@ -46,11 +46,9 @@ class _FakeBackend implements PlacesBackend {
   Future<void> close() async {}
 
   // Nothing else is reached by these tests.
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _PhotoMediaBackend extends _FakeBackend {
+final class _PhotoMediaBackend extends _FakeBackend {
   @override
   Future<PlacePhotoMedia> fetchPhotoMedia(
     PhotoMediaRequest request, {

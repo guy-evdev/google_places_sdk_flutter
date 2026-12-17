@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_places_sdk_flutter/google_places_sdk_flutter.dart';
-import 'package:google_places_sdk_flutter/src/internal/backend.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -25,26 +24,15 @@ class _CloseTrackingClient extends http.BaseClient {
   }
 }
 
-class _RecordingBackend implements PlacesBackend {
+final class _RecordingTransport extends PlacesTransport {
   PlaceDetailsRequest? lastPlaceRequest;
   TimeZoneRequest? lastTimeZoneRequest;
   TextSearchRequest? lastTextSearchPageRequest;
   AutocompleteSessionToken? endedSessionToken;
+  bool closed = false;
 
   @override
-  Future<List<PlaceSuggestion>> autocomplete(
-    AutocompleteRequest request, {
-    PlacesCancellationToken? cancellationToken,
-  }) async => const <PlaceSuggestion>[];
-
-  @override
-  Future<List<AutocompleteSuggestion>> autocompleteSuggestions(
-    AutocompleteRequest request, {
-    PlacesCancellationToken? cancellationToken,
-  }) async => const <AutocompleteSuggestion>[];
-
-  @override
-  Future<void> close() async {}
+  Future<void> close() async => closed = true;
 
   @override
   Future<void> endAutocompleteSession(AutocompleteSessionToken token) async {
@@ -59,15 +47,6 @@ class _RecordingBackend implements PlacesBackend {
     lastPlaceRequest = request;
     return const PlaceData(id: 'place-1');
   }
-
-  @override
-  Future<PlacePhotoMedia> fetchPhotoMedia(
-    PhotoMediaRequest request, {
-    PlacesCancellationToken? cancellationToken,
-  }) async => const PlacePhotoMedia(
-    name: 'places/place-1/photos/photo-1/media',
-    photoUri: 'https://example.com/photo.jpg',
-  );
 
   @override
   Future<PlaceTimeZoneData> fetchTimeZone(
@@ -85,18 +64,6 @@ class _RecordingBackend implements PlacesBackend {
   }
 
   @override
-  Future<List<PlaceData>> searchNearby(
-    NearbySearchRequest request, {
-    PlacesCancellationToken? cancellationToken,
-  }) async => const <PlaceData>[];
-
-  @override
-  Future<List<PlaceData>> searchText(
-    TextSearchRequest request, {
-    PlacesCancellationToken? cancellationToken,
-  }) async => const <PlaceData>[];
-
-  @override
   Future<TextSearchPage> searchTextPage(
     TextSearchRequest request, {
     PlacesCancellationToken? cancellationToken,
@@ -110,10 +77,37 @@ class _RecordingBackend implements PlacesBackend {
   }
 }
 
+/// A transport that serves only autocomplete, to exercise the defaults.
+final class _SuggestionsOnlyTransport extends PlacesTransport {
+  @override
+  Future<List<AutocompleteSuggestion>> autocompleteSuggestions(
+    AutocompleteRequest request, {
+    PlacesCancellationToken? cancellationToken,
+  }) async => const <AutocompleteSuggestion>[
+    QuerySuggestion(fullText: StructuredText(text: 'parks')),
+    PlaceSuggestion(
+      placeId: 'p',
+      placeResourceName: 'places/p',
+      fullText: StructuredText(text: 'Park'),
+      primaryText: StructuredText(text: 'Park'),
+    ),
+  ];
+}
+
+Matcher _unsupported(PlacesOperation operation) => throwsA(
+  isA<PlacesException>()
+      .having((e) => e.kind, 'kind', PlacesErrorKind.configuration)
+      .having((e) => e.code, 'code', PlacesTransport.unsupportedOperationCode)
+      .having((e) => e.operation, 'operation', operation),
+);
+
+PlacesClient _clientFor(PlacesTransport transport) =>
+    PlacesClient.custom(transport: transport);
+
 void main() {
   test('fetchPlaceById forwards a place-id-only details request', () async {
-    final backend = _RecordingBackend();
-    final client = PlacesClient.testing(apiKey: 'test', backend: backend);
+    final backend = _RecordingTransport();
+    final client = _clientFor(backend);
     final sessionToken = AutocompleteSessionToken.fromValue('session');
 
     await client.fetchPlaceById(
@@ -135,8 +129,8 @@ void main() {
   test(
     'fetchTimeZoneForPlace builds the request from place coordinates',
     () async {
-      final backend = _RecordingBackend();
-      final client = PlacesClient.testing(apiKey: 'test', backend: backend);
+      final backend = _RecordingTransport();
+      final client = _clientFor(backend);
       final timestamp = DateTime.utc(2026, 4, 15, 9);
 
       await client.fetchTimeZoneForPlace(
@@ -210,8 +204,8 @@ void main() {
   });
 
   test('searchTextPage preserves page metadata from the backend', () async {
-    final backend = _RecordingBackend();
-    final client = PlacesClient.testing(apiKey: 'test', backend: backend);
+    final backend = _RecordingTransport();
+    final client = _clientFor(backend);
     const request = TextSearchRequest(textQuery: 'coffee', pageSize: 5);
 
     final page = await client.searchTextPage(request);
@@ -225,13 +219,101 @@ void main() {
   test(
     'endAutocompleteSession delegates session cleanup to the backend',
     () async {
-      final backend = _RecordingBackend();
-      final client = PlacesClient.testing(apiKey: 'test', backend: backend);
+      final backend = _RecordingTransport();
+      final client = _clientFor(backend);
       final token = AutocompleteSessionToken.fromValue('session-to-end');
 
       await client.endAutocompleteSession(token);
 
       expect(backend.endedSessionToken, same(token));
+    },
+  );
+
+  test('a custom transport is closed only when the client owns it', () async {
+    final callerOwned = _RecordingTransport();
+    final clientOwned = _RecordingTransport();
+
+    await PlacesClient.custom(transport: callerOwned).close();
+    await PlacesClient.custom(
+      transport: clientOwned,
+      ownership: PlacesTransportOwnership.placesClient,
+    ).close();
+
+    expect(callerOwned.closed, isFalse);
+    expect(clientOwned.closed, isTrue);
+  });
+
+  test('searchText defaults to the results of searchTextPage', () async {
+    final backend = _RecordingTransport();
+    final places = await _clientFor(
+      backend,
+    ).searchText(const TextSearchRequest(textQuery: 'coffee'));
+    expect(places.single.id, 'place-1');
+    expect(backend.lastTextSearchPageRequest?.textQuery, 'coffee');
+  });
+
+  test('autocomplete defaults to the place suggestions', () async {
+    final client = _clientFor(_SuggestionsOnlyTransport());
+    final places = await client.autocomplete(
+      const AutocompleteRequest(input: 'park'),
+    );
+    expect(places.single.placeId, 'p');
+  });
+
+  test(
+    'operations a transport does not override fail as unsupported',
+    () async {
+      final client = _clientFor(_SuggestionsOnlyTransport());
+      const at = PlaceCoordinates(latitude: 0, longitude: 0);
+
+      await expectLater(
+        client.fetchPlaceById('p'),
+        _unsupported(PlacesOperation.placeDetails),
+      );
+      await expectLater(
+        client.fetchPhotoMedia(
+          const PhotoMediaRequest(name: 'places/p/photos/x', maxWidthPx: 100),
+        ),
+        _unsupported(PlacesOperation.photoMedia),
+      );
+      await expectLater(
+        client.fetchTimeZone(const TimeZoneRequest(location: at)),
+        _unsupported(PlacesOperation.timeZone),
+      );
+      await expectLater(
+        client.searchTextPage(const TextSearchRequest(textQuery: 'park')),
+        _unsupported(PlacesOperation.textSearch),
+      );
+      await expectLater(
+        client.searchText(const TextSearchRequest(textQuery: 'park')),
+        _unsupported(PlacesOperation.textSearch),
+      );
+      await expectLater(
+        client.searchNearby(
+          NearbySearchRequest(
+            locationRestriction: LocationRestriction.circle(
+              center: at,
+              radiusMeters: 100,
+            ),
+          ),
+        ),
+        _unsupported(PlacesOperation.nearbySearch),
+      );
+      // Session end and close default to doing nothing.
+      await client.endAutocompleteSession(AutocompleteSessionToken.generate());
+      await client.close();
+    },
+  );
+
+  test(
+    'a transport overriding nothing fails autocomplete as unsupported',
+    () async {
+      await expectLater(
+        _clientFor(
+          _RecordingTransport(),
+        ).autocomplete(const AutocompleteRequest(input: 'park')),
+        _unsupported(PlacesOperation.autocomplete),
+      );
     },
   );
 }

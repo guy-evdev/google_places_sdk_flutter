@@ -34,19 +34,27 @@ PlacesAutocompleteField(
 
 - **One pick gives you coordinates and a parsed address** — street, city, postal code, country —
   at the lowest Place Details billing tier that returns an address.
-- **Billing sessions are handled for you.** Each search and the pick that ends it are grouped into
-  one Google autocomplete session, with no setup.
-- **The widget's text speaks your users' language.** It follows the app's language in English,
-  Hebrew, Arabic, Russian, French, German, Spanish and Portuguese with no setup, and lays out
-  right-to-left in Hebrew and Arabic apps.
-- **It works in any Flutter app**, whether it uses `material_ui` or still uses
-  `package:flutter/material.dart`, with no extra code.
+- **A key restricted to your app takes one line.** Pass `applicationIdentity:` next to `apiKey:`,
+  and Android, iOS, web and desktop each send what they need. Or keep the key off the device behind an
+  authenticated proxy. The package never asks for location permission.
+- **Your users' language, with no code.** Results come back in the app's language on every
+  platform, and the widget's own text follows it in English, Hebrew, Arabic, Russian, French,
+  German, Spanish and Portuguese, laid out right-to-left in Hebrew and Arabic apps.
 - **Pure Dart on Android, iOS, web (including Wasm), macOS, Windows, and Linux.** It is not a
   plugin, and its only runtime dependencies are `http`, `web`, and Flutter's own `material_ui`.
-- **Your Google key can stay off the device** behind an authenticated proxy, and the package never
-  asks for location permission.
+- **It works in any Flutter app**, whether it uses `material_ui` or still uses
+  `package:flutter/material.dart`, with no extra code.
 
 Not a fit if your users need to pick a point on a map: this package searches by text.
+
+### Already handled for you
+
+- Billing sessions: each search and the pick that ends it are one Google autocomplete session.
+- Web without a proxy: the widgets use Google's browser library there, in JavaScript and Wasm builds.
+- Coordinates and address parts on the picked place: street, city, postal code, country, unit.
+- Result language, country and place-type filters, areas, and distances in the user's units.
+- Screen-reader announcements when results arrive, in each of the eight bundled languages.
+- Errors you can catch: every failure is a `PlacesException` with a `kind`.
 
 ## Contents
 
@@ -56,8 +64,11 @@ Not a fit if your users need to pick a point on a map: this package searches by 
 - [Restricting results](#restricting-results)
 - [Costs](#costs)
 - [Security](#security)
+- [Testing](#testing)
 - [Troubleshooting](#troubleshooting)
 - [What's new](#whats-new)
+- [Using with AI coding assistants](#using-with-ai-coding-assistants)
+- [Feedback](#feedback)
 - [More documentation](#more-documentation)
 - [Recipes](doc/recipes.md) — forms, dialogs, the widget's text, areas, search without a widget,
   and advanced setup
@@ -113,8 +124,8 @@ flutter run --dart-define=GOOGLE_MAPS_API_KEY=your_key_here
 ```
 
 Given `apiKey:`, the widget creates its own `PlacesClient` and closes it when it is disposed. Pass
-`client:` instead to share one client across screens, to use a key restricted to your Android or
-iOS app (see [Security](#security)), or to use a keyless proxy.
+`client:` instead to share one client across screens or to use a keyless proxy. For a key
+restricted to your Android or iOS app, see [Restricted API keys](#restricted-api-keys).
 
 The widget's own text — the hint, the loading and error messages — follows your app's language in
 eight languages, and distances use the device region's units, with nothing to set. Pass `strings:`
@@ -124,7 +135,7 @@ to [change a string or force a language](doc/recipes.md#change-or-translate-the-
 
 The widgets work there too, with no extra code. They use `material_ui`'s default theme, following
 your app's light or dark brightness, and print a one-time note in debug builds. To style the field,
-wrap it in `material_ui`'s `Theme`; to keep your app's own theme, return your own `TextField` from
+wrap it in `material_ui`'s `Theme`. To keep your app's own theme, return your own `TextField` from
 [`fieldBuilder`](doc/recipes.md#your-own-field-in-an-app-on-packagefluttermaterialdart), or migrate
 the app with `dart fix --apply --code=migrate_design_widgets`.
 
@@ -164,10 +175,10 @@ expensive field:
 | `PlaceFieldPresets.address` (default) | coordinates, the address, and its parsed parts | Essentials |
 | `PlaceFieldPresets.recommended` | coordinates, the address, name, type, Maps link, icon, and rating — **not** the parsed parts | Enterprise |
 | `PlaceFieldPresets.rich` | `recommended` plus the parsed parts, phone, website, opening hours, photos, reviews, and amenities | Enterprise + Atmosphere |
-| Your own set of `PlaceField` values | exactly what you list, from all 80 fields | the highest among them |
+| Your own set of `PlaceField` values | exactly what you list, from all 81 fields | the highest among them |
 | `PlaceFieldPresets.all` | every field — for exploring the data and for admin tools | Enterprise + Atmosphere, always |
 
-`PlaceFieldPresets.all` is not for production;
+`PlaceFieldPresets.all` is not for production, and
 [the API reference](doc/api_reference.md#place-field-presets) says why.
 
 To keep the parsed address, add to the default rather than replacing it:
@@ -179,7 +190,7 @@ PlacesAutocompleteField(
 )
 ```
 
-`PlaceField.photos` is an Essentials (IDs Only) field, so this pick stays at Essentials; fetching
+`PlaceField.photos` is an Essentials (IDs Only) field, so this pick stays at Essentials. Fetching
 each photo is billed separately. The [field table](doc/api_reference.md#place-field-presets) lists every field
 with its tier, and [Costs](#costs) explains how the tier affects a session.
 
@@ -187,58 +198,8 @@ with its tier, and [Costs](#costs) explains how the tier affects a session.
   <img src="https://raw.githubusercontent.com/guy-evdev/google_places_sdk_flutter/main/assets/readme/rich_result.png" alt="A place's details in the example app" width="220" />
 </p>
 
-### The place's time zone
-
-Ask for it in the same details request:
-
-```dart
-PlacesAutocompleteField(
-  apiKey: apiKey,
-  selectionFields: {...PlaceFieldPresets.address, PlaceField.timeZone},
-  onSelection: (selection) => debugPrint(selection.place?.timeZone?.id), // America/New_York
-)
-```
-
-or from Google's Time Zone API:
-
-```dart
-PlacesAutocompleteField(
-  apiKey: apiKey,
-  fetchTimeZoneOnSelection: true,
-  onSelection: (selection) => debugPrint(selection.timeZone?.timeZoneName), // Eastern Daylight Time
-)
-```
-
-`PlaceField.timeZone` needs no second API, but it is a Pro field, so the details request is no
-longer Essentials — see [Costs](#costs). `fetchTimeZoneOnSelection` leaves the details request as
-it is and makes a second request to the Time Zone API, which is billed separately and must be
-enabled for the key. It also returns the offset at a given moment, including daylight saving; set
-the moment with `selectionTimeZoneAt`. [The recipe](doc/recipes.md#get-a-places-time-zone) shows
-what each way returns.
-
-### Photos
-
-Add `PlaceField.photos` to `selectionFields`, then show one with `PlacePhotoView`:
-
-```dart
-// import 'package:url_launcher/url_launcher.dart';
-PlacePhotoView(
-  photo: place.photos.first,
-  apiKey: apiKey,
-  height: 200,
-  onOpenLink: (uri) => launchUrl(uri),
-)
-```
-
-It fetches the image at that size and draws the author's name and a "View on Google Maps" link
-over it. Google requires that link. On web it opens in a new tab by itself. On Android, iOS,
-macOS, Windows and Linux the package cannot open a link without a plugin, so **`onOpenLink` is
-what shows the link there** — here with `url_launcher`, added to your app. Without it the link is
-not shown.
-
-Each photo shown is one billed Place Photos request. On web the lookup is a REST call, so with
-`apiKey:` the key is sent from the browser; pass a proxy `client:` to avoid that.
-[The recipe](doc/recipes.md#show-place-photos) covers strips, galleries, and your own look.
+Time zone and photos: see [Get a place's time zone](doc/recipes.md#get-a-places-time-zone) and
+[Show place photos](doc/recipes.md#show-place-photos).
 
 ## Restricting results
 
@@ -255,9 +216,9 @@ PlacesAutocompleteField(
 - `includedPrimaryTypes` — only these [place types](https://developers.google.com/maps/documentation/places/web-service/place-types),
   such as `restaurant`. `PlaceTypePresets` has `cities`, `regions`, `postalCode`, `address` (precise
   addresses), and `establishment`.
-- `locationBias` prefers an area; `locationRestriction` only returns places inside it. Use one, not
+- `locationBias` prefers an area, while `locationRestriction` only returns places inside it. Use one, not
   both. Each takes a circle or a rectangle.
-- `languageCode` — the language of the results; `regionCode` adjusts ranking and formatting.
+- `languageCode` — the language of the results. Unset, it is the app's language and region, so there is nothing to set. `regionCode` adjusts ranking and formatting.
 - `origin` — not a filter: Google returns the straight-line distance to each suggestion and the field
   shows it. See [the recipe](doc/recipes.md#show-the-distance-from-the-users-location) for using the
   device's location.
@@ -297,7 +258,8 @@ searches at all (1 by default). `fetchPlaceDetailsOnSelection: false` skips the 
 but Google then bills each autocomplete request on its own, so it is not automatically cheaper.
 `PlacesClient`'s own calls bill the fields they request: Place Details defaults to
 `PlaceFieldPresets.address`, Text Search and Nearby Search to `PlaceFieldPresets.minimal`. The
-[field table](doc/api_reference.md#place-field-presets) gives each field's tier.
+[field table](doc/api_reference.md#place-field-presets) gives each field's tier. See
+[Costs](doc/costs.md) for what each setup bills.
 
 ## Security
 
@@ -306,56 +268,80 @@ that fits:
 
 | Setup | Key in the app | Use when |
 | --- | --- | --- |
-| Key restricted to your Android or iOS app, with `PlacesApplicationIdentity` | Yes, usable only by your app | A mobile app calling Google directly |
+| Key restricted to your Android or iOS app, with `applicationIdentity` | Yes, usable only by your app | A mobile app calling Google directly |
 | Key restricted to your website, for the Maps JavaScript API | Yes, usable only from your domains | Autocomplete and details on web |
 | `PlacesClient.proxy()` to your own authenticated server | **No** | The key must never ship, or you need per-user quotas |
 
-An app-restricted mobile key needs `PlacesClientOptions.applicationIdentity`, so pass a `client:`
-built with it rather than `apiKey:`. The [security guide](doc/security_and_transports.md) has the
-setup for each row.
+The [security guide](doc/security_and_transports.md) has the setup for each row, plus
+[App Check](doc/security_and_transports.md#app-check).
+
+### Restricted API keys
+
+A key has one application restriction, so use one key per platform, each passed with
+`--dart-define=GOOGLE_MAPS_API_KEY=...`. The identity stays the same. Why, and the web and proxy
+cases: [security guide](doc/security_and_transports.md#application-identity).
+
+```dart
+PlacesAutocompleteField(
+  apiKey: const String.fromEnvironment('GOOGLE_MAPS_API_KEY'),
+  applicationIdentity: const PlacesApplicationIdentity.app(
+    android: (packageName: 'com.example.app', certificateSha1: 'AA:BB:CC:…'),
+    iosBundleId: 'com.example.app',
+  ),
+)
+```
+
+Web and desktop send nothing and raise no error. The same parameter is on the form field, overlay,
+controller and `PlacePhotoView`. With a shared `client:`, set it in `PlacesClientOptions`.
+
+## Testing
+
+Pass `client: PlacesClient.fake(places: [...])` for no network and no key, on every platform.
+[The recipe](doc/recipes.md#test-code-that-uses-the-widgets) has a full widget test.
 
 ## Troubleshooting
 
-The widget shows a short error message. Pass `onError: (error) => debugPrint('$error')` to see the
-`PlacesException`, which carries Google's own explanation.
-
-| Symptom | Fix |
-| --- | --- |
-| `HTTP 403, PERMISSION_DENIED`: "Places API (New) has not been used in project…" | Enable **Places API (New)** for the key's project. The legacy Places API is a different API and cannot be enabled on new projects. |
-| `HTTP 403, PERMISSION_DENIED` mentioning billing | Enable billing on the Google Cloud project. |
-| `HTTP 403, PERMISSION_DENIED`: "Requests from this Android client application…" or "…iOS client application… are blocked" | The key is restricted to your app but the request carried no identity. Pass a `client:` with `PlacesClientOptions.applicationIdentity` — see [Security](#security). |
-| On web, including `--wasm` builds, nothing loads and the browser console shows `ApiNotActivatedMapError` or `RefererNotAllowedMapError` | Enable the **Maps JavaScript API**, and add your site to the key's website restrictions. Wasm builds use it from `0.7.0` on. |
-| `REQUEST_DENIED` from a time-zone lookup | Enable the **Time Zone API** for the key, or turn off `fetchTimeZoneOnSelection`. |
-| `place.photos` is always empty | Photos are not in the default fields. Add `PlaceField.photos` to `selectionFields`, as shown in [Photos](#photos). |
-| `place.displayName` is `null` | It is a Pro field, not in the default. Use `selection.suggestion.primaryText.text`, or add `PlaceField.displayName`. |
+The widget shows a short error message, and the [troubleshooting table](doc/recipes.md#troubleshooting) maps
+each error to its fix.
 
 ## What's new
 
-Version `0.8.0` shows the widgets' text in your app's language, in English, Hebrew, Arabic,
-Russian, French, German, Spanish and Portuguese, with no code. Distances read in km, or in mi and
-ft on US, GB, LR and MM devices, and custom rows get the formatted distance as
-`PlacesSuggestionItemData.distanceText`. A few layout fixes round it out. See
-[What's new in 0.8.0](doc/whats_new_0_8_0.md) for details and examples; no source change is
-required to upgrade.
+[What's new in 0.9.0](doc/whats_new_0_9_0.md). Most apps need no source change to upgrade.
+Earlier: [0.8.0](doc/whats_new_0_8_0.md), [0.7.0](doc/whats_new_0_7_0.md), [0.6.1](doc/whats_new_0_6_1.md),
+[0.6.0](doc/whats_new_0_6_0.md).
 
-Earlier releases: [What's new in 0.7.0](doc/whats_new_0_7_0.md),
-[0.6.1](doc/whats_new_0_6_1.md) and [0.6.0](doc/whats_new_0_6_0.md).
+## Using with AI coding assistants
+
+`llms.txt` at the package root is a compact, current reference for coding assistants. It ships with
+the package, so it is in your pub cache, and on
+[GitHub](https://github.com/guy-evdev/google_places_sdk_flutter/blob/main/llms.txt). Point your
+assistant at it, and tell it to import only `package:google_places_sdk_flutter/google_places_sdk_flutter.dart`,
+to read the key from `--dart-define`, and to use `PlacesClient.fake` in tests.
+
+## Feedback
+
+Found a bug, want a feature, or have a question? Open an
+[issue](https://github.com/guy-evdev/google_places_sdk_flutter/issues/new/choose), and the templates
+guide you. Never paste an API key into an issue.
 
 ## More documentation
 
 - [Recipes](doc/recipes.md) — forms, dialogs, search without a widget, your own UI, distances,
-  photos, proxies, errors
+  photos, opening hours, tests, proxies, errors
+- [Costs](doc/costs.md) — what each setup bills
+- [Coming from the legacy Places API](doc/coming_from_legacy_places_api.md)
 - [API reference and defaults](doc/api_reference.md)
 - [Generated API docs](https://pub.dev/documentation/google_places_sdk_flutter/latest/) — every
   class and member
 - [Example app](example/README.md) — run it with
   `flutter run --dart-define=GOOGLE_MAPS_API_KEY=your_key_here` from `example/`
+- [What's new in 0.9.0](doc/whats_new_0_9_0.md)
 - [What's new in 0.8.0](doc/whats_new_0_8_0.md)
 - [What's new in 0.7.0](doc/whats_new_0_7_0.md)
 - [What's new in 0.6.1](doc/whats_new_0_6_1.md)
 - [What's new in 0.6.0](doc/whats_new_0_6_0.md)
 - [Migration guide](MIGRATION.md)
-- [Security and transport configuration](doc/security_and_transports.md)
+- [Security, custom transports and application identity](doc/security_and_transports.md)
 - [Places API (New)](https://developers.google.com/maps/documentation/places/web-service)
 - [Place Autocomplete (New)](https://developers.google.com/maps/documentation/places/web-service/place-autocomplete)
 - [Place Details (New)](https://developers.google.com/maps/documentation/places/web-service/place-details)

@@ -22,7 +22,7 @@ const _query = QuerySuggestion(
 
 /// Records every request. A test can hold the next autocomplete or details
 /// response open with [holdAutocomplete] / [holdDetails].
-class _Backend implements PlacesBackend {
+final class _Backend extends PlacesBackend {
   final List<AutocompleteRequest> autocompleteRequests =
       <AutocompleteRequest>[];
   final List<PlaceDetailsRequest> detailsRequests = <PlaceDetailsRequest>[];
@@ -83,9 +83,6 @@ class _Backend implements PlacesBackend {
 
   @override
   Future<void> close() async => closed = true;
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 /// A controller on [backend], and its teardown.

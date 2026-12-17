@@ -4,10 +4,9 @@ import 'package:example/main.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_places_sdk_flutter/google_places_sdk_flutter.dart';
-import 'package:google_places_sdk_flutter/src/internal/backend.dart';
 import 'package:material_ui/material_ui.dart';
 
-class _RecordingBackend implements PlacesBackend {
+final class _RecordingBackend extends PlacesTransport {
   final List<TextSearchRequest> textSearchRequests = <TextSearchRequest>[];
   final List<TextSearchRequest> pagedSearchRequests = <TextSearchRequest>[];
   final List<PlacesCancellationToken?> cancellationTokens =
@@ -123,8 +122,10 @@ class _RecordingBackend implements PlacesBackend {
   }
 }
 
-PlacesClient _clientFor(_RecordingBackend backend) =>
-    PlacesClient.testing(apiKey: 'test', backend: backend);
+PlacesClient _clientFor(_RecordingBackend backend) => PlacesClient.custom(
+  transport: backend,
+  ownership: PlacesTransportOwnership.placesClient,
+);
 
 Future<void> _openConfiguration(WidgetTester tester) async {
   await tester.tap(find.byKey(const ValueKey<String>('open-configuration')));
@@ -183,6 +184,8 @@ Future<void> _searchFor(WidgetTester tester, String query) async {
   await tester.tap(find.byKey(const ValueKey<String>('text-search-submit')));
   await tester.pumpAndSettle();
 }
+
+void _ignore(PlaceSelection selection) {}
 
 void main() {
   testWidgets('shows the missing client configuration notice by default', (
@@ -512,6 +515,12 @@ void main() {
 
     expect(backend.pagedSearchRequests, hasLength(2));
     expect(backend.pagedSearchRequests.last.pageToken, 'next-page');
+    // The next page is the first request with its token: same language.
+    expect(backend.pagedSearchRequests.first.languageCode, isNotNull);
+    expect(
+      backend.pagedSearchRequests.last.languageCode,
+      backend.pagedSearchRequests.first.languageCode,
+    );
     expect(find.text('First page result'), findsOneWidget);
     expect(find.text('Second page result'), findsOneWidget);
     expect(find.text('2 result(s) across 2 page(s)'), findsOneWidget);
@@ -588,38 +597,36 @@ void main() {
   testWidgets('a pick shows its coordinates and parsed address', (
     tester,
   ) async {
-    final backend = _RecordingBackend()
-      ..suggestions = const <PlaceSuggestion>[
-        PlaceSuggestion(
-          placeId: 'place-1',
-          placeResourceName: 'places/place-1',
-          fullText: StructuredText(text: 'Coffee Lab, Main Street'),
-          primaryText: StructuredText(text: 'Coffee Lab'),
-          secondaryText: StructuredText(text: 'Main Street'),
+    // PlacesClient.fake answers from these places: no key, no network.
+    final client = PlacesClient.fake(
+      places: const <PlaceData>[
+        PlaceData(
+          id: 'place-1',
+          displayName: LocalizedText(text: 'Coffee Lab'),
+          formattedAddress: '151 Broadway, New York, NY 10007, USA',
+          location: PlaceCoordinates(latitude: 40.71, longitude: -74.01),
+          addressComponents: <PlaceAddressComponent>[
+            PlaceAddressComponent(
+              longText: '151',
+              types: <String>['street_number'],
+            ),
+            PlaceAddressComponent(
+              longText: 'Broadway',
+              types: <String>['route'],
+            ),
+            PlaceAddressComponent(
+              longText: 'New York',
+              types: <String>['locality'],
+            ),
+            PlaceAddressComponent(
+              longText: 'United States',
+              shortText: 'US',
+              types: <String>['country'],
+            ),
+          ],
         ),
-      ]
-      ..place = const PlaceData(
-        id: 'place-1',
-        formattedAddress: '151 Broadway, New York, NY 10007, USA',
-        location: PlaceCoordinates(latitude: 40.71, longitude: -74.01),
-        addressComponents: <PlaceAddressComponent>[
-          PlaceAddressComponent(
-            longText: '151',
-            types: <String>['street_number'],
-          ),
-          PlaceAddressComponent(longText: 'Broadway', types: <String>['route']),
-          PlaceAddressComponent(
-            longText: 'New York',
-            types: <String>['locality'],
-          ),
-          PlaceAddressComponent(
-            longText: 'United States',
-            shortText: 'US',
-            types: <String>['country'],
-          ),
-        ],
-      );
-    final client = _clientFor(backend);
+      ],
+    );
     await tester.pumpWidget(ExampleApp(client: client));
 
     await tester.enterText(find.byType(TextField).first, 'cof');
@@ -754,5 +761,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Controller status: no search'), findsOneWidget);
     await client.close();
+  });
+
+  testWidgets('the no-client form opens its own search with the app identity', (
+    tester,
+  ) async {
+    const button = NoClientSearchButton(apiKey: 'test', onSelection: _ignore);
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: button)));
+
+    expect(button.applicationIdentity, same(exampleApplicationIdentity));
+    await tester.tap(find.text('Search with the key directly'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PlacesAutocompleteOverlay), findsOneWidget);
   });
 }

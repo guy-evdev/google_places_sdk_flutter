@@ -1,17 +1,16 @@
-/// @docImport '../places_client_options.dart';
-library;
-
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show DragStartBehavior;
+import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/place_models.dart';
 import '../places_client.dart';
+import '../places_client_options.dart';
 import '../places_cancellation_token.dart';
 import 'places_autocomplete_builders.dart';
 import 'places_autocomplete_overlay.dart';
@@ -66,7 +65,8 @@ enum PlacesAutocompleteFieldMode {
 class PlacesAutocompleteField extends StatefulWidget {
   /// Creates a Places autocomplete field or launcher.
   ///
-  /// Exactly one of [client] and [apiKey] must be supplied.
+  /// Exactly one of [client] and [apiKey] must be supplied, and
+  /// [applicationIdentity] only with [apiKey].
   ///
   /// ## `TextField` options
   ///
@@ -108,6 +108,7 @@ class PlacesAutocompleteField extends StatefulWidget {
     super.key,
     this.client,
     this.apiKey,
+    this.applicationIdentity,
     this.controller,
     this.decoration,
     this.strings = const PlacesStrings(),
@@ -212,6 +213,11 @@ class PlacesAutocompleteField extends StatefulWidget {
          'Pass exactly one of client or apiKey.',
        ),
        assert(
+         applicationIdentity == null || apiKey != null,
+         'Pass applicationIdentity with apiKey. With a client, set it in that '
+         "client's PlacesClientOptions.",
+       ),
+       assert(
          suggestionBuilder == null || suggestionItemBuilder == null,
          'Pass suggestionItemBuilder or the deprecated suggestionBuilder, '
          'not both.',
@@ -233,13 +239,34 @@ class PlacesAutocompleteField extends StatefulWidget {
   /// instead to share a client or to keep keys off the device.
   ///
   /// That client is `PlacesClient(apiKey: apiKey)` with default
-  /// [PlacesClientOptions]: on web it uses the Maps JavaScript backend with the
-  /// default [PlacesWebOptions]; elsewhere it calls REST and sends no
-  /// application identity. A key restricted to your Android or iOS app needs
-  /// [PlacesClientOptions.applicationIdentity]: pass a [client] built with it.
-  /// In dialog and fullscreen modes the opened overlay makes its own client
-  /// from the same key.
+  /// [PlacesClientOptions] apart from [applicationIdentity]: on web it uses
+  /// the Maps JavaScript backend with the default [PlacesWebOptions];
+  /// elsewhere it calls Google's REST API directly, never a proxy. In dialog
+  /// and fullscreen modes the opened overlay makes its own client from the
+  /// same key and identity.
   final String? apiKey;
+
+  /// Identifies the app to Google, for an [apiKey] restricted to your
+  /// Android or iOS app.
+  ///
+  /// ```dart
+  /// PlacesAutocompleteField(
+  ///   apiKey: 'YOUR_API_KEY',
+  ///   applicationIdentity: const PlacesApplicationIdentity.app(
+  ///     android: (packageName: 'com.example.app', certificateSha1: 'BB:0D:…'),
+  ///     iosBundleId: 'com.example.app',
+  ///   ),
+  /// )
+  /// ```
+  ///
+  /// With [PlacesApplicationIdentity.app] the Android headers are sent on
+  /// Android, the iOS header on iOS, and nothing on web or desktop. The
+  /// headers go to Google only; the client made from [apiKey] never uses a
+  /// proxy. Changing it replaces that client, as changing [apiKey] does.
+  ///
+  /// Only with [apiKey]: when passing a [client], set the identity in that
+  /// client's [PlacesClientOptions.applicationIdentity] instead.
+  final PlacesApplicationIdentity? applicationIdentity;
 
   /// A controller to read or drive the search from outside the field: its
   /// text, focus, session, suggestions, and selection.
@@ -264,10 +291,20 @@ class PlacesAutocompleteField extends StatefulWidget {
   /// [PlacesStrings].
   final PlacesStrings strings;
 
-  /// Preferred BCP-47 language code for results, such as `'en'` or `'he'`.
+  /// Language of Google's results, as a BCP-47 tag such as `'en'`, `'he'` or
+  /// `'pt-BR'`.
+  ///
+  /// When unset, the widget asks for the app's language, the same way on
+  /// every platform: [strings]' [PlacesStrings.locale] if set, else the app's
+  /// active `Locale`. It is sent with its region (`pt-PT`, `en-GB`) and
+  /// with its script (`zh-Hant`, which Google answers in Traditional characters). That holds for
+  /// languages the package has no strings for too: a `ja-JP` app gets
+  /// Japanese results around English labels. With no `Locale` above the
+  /// widget nothing is sent, and Google picks: the browser's language on
+  /// web, English elsewhere.
   ///
   /// This is the language of Google's results only. The widget's own text
-  /// follows the app's language; see [PlacesStrings.locale].
+  /// follows [strings]; see [PlacesStrings.locale].
   final String? languageCode;
 
   /// Preferred CLDR region code for results, such as `'us'` or `'il'`.
@@ -354,9 +391,17 @@ class PlacesAutocompleteField extends StatefulWidget {
   final Set<PlaceField> selectionFields;
 
   /// Preferred BCP-47 language code for the follow-up place-details request.
+  ///
+  /// On web the details come from the Maps JavaScript prediction already
+  /// loaded, to keep the billing session, so a code that differs from the
+  /// autocomplete language is not applied there.
   final String? selectionLanguageCode;
 
   /// Preferred CLDR region code for the follow-up place-details request.
+  ///
+  /// On web the details come from the Maps JavaScript prediction already
+  /// loaded, to keep the billing session, so a code that differs from the
+  /// autocomplete region is not applied there.
   final String? selectionRegionCode;
 
   /// Timestamp to use for the time-zone lookup.
@@ -441,7 +486,18 @@ class PlacesAutocompleteField extends StatefulWidget {
   /// the suggestions always sit below the field.
   final OptionsViewOpenDirection suggestionsViewOpenDirection;
 
-  /// Whether the Powered by Google attribution should be shown.
+  /// Whether the Google Maps logo is shown under the suggestions.
+  ///
+  /// Google requires suggestions shown without a Google map to carry the
+  /// Google Maps logo in the same container, with the accessibility label
+  /// "Google Maps" ([PlacesStrings.poweredByGoogleLabel]). The logo is
+  /// 18 dp tall, with Google's clear space around it, in the dark or white
+  /// version to suit the surface it sits on. See Google's
+  /// [Autocomplete (New) attribution](https://developers.google.com/maps/documentation/places/web-service/place-autocomplete#attribution)
+  /// and [Places API policies](https://developers.google.com/maps/documentation/places/web-service/policies#logo).
+  ///
+  /// Turn it off only when your app shows the attribution itself, such as
+  /// over a Google map; meeting Google's terms is then up to you.
   final bool showPoweredByGoogle;
 
   /// Whether autocomplete should include query suggestions as well as places.
@@ -603,9 +659,18 @@ class _PlacesAutocompleteFieldState extends State<PlacesAutocompleteField>
 
   late PlacesAutocompleteOptions _options = _optionsOf(widget);
 
+  // The app's Locale, read from the field's own context, outside the
+  // PlacesDesignScope it builds below.
+  Locale? _appLocale;
+
   void _createOwnedClient() {
     _ownedClient = widget.client == null
-        ? PlacesClient(apiKey: widget.apiKey!)
+        ? PlacesClient(
+            apiKey: widget.apiKey!,
+            options: PlacesClientOptions(
+              applicationIdentity: widget.applicationIdentity,
+            ),
+          )
         : null;
   }
 
@@ -633,6 +698,44 @@ class _PlacesAutocompleteFieldState extends State<PlacesAutocompleteField>
     }
   }
 
+  PlacesSuggestionsStatus? _announcedStatus;
+
+  // Tells a screen reader when the list turns to results or to none, as
+  // Flutter's Autocomplete does — not on every keystroke while results stay.
+  // Loading keeps the last state; closing or an error resets it.
+  void _onControllerChanged() {
+    final status = _controller.status;
+    if (status != PlacesSuggestionsStatus.loading &&
+        status != _announcedStatus) {
+      _announcedStatus = status;
+      if (mounted &&
+          !_isLauncherMode &&
+          (status == PlacesSuggestionsStatus.results ||
+              status == PlacesSuggestionsStatus.empty) &&
+          MediaQuery.supportsAnnounceOf(context)) {
+        unawaited(
+          SemanticsService.sendAnnouncement(
+            View.of(context),
+            status == PlacesSuggestionsStatus.results
+                ? _strings.resultsAvailableLabel
+                : _strings.noResultsText,
+            Directionality.maybeOf(context) ?? TextDirection.ltr,
+          ).catchError((Object error, StackTrace stack) {
+            FlutterError.reportError(
+              FlutterErrorDetails(
+                exception: error,
+                stack: stack,
+                library: 'google_places_sdk_flutter',
+                context: ErrorDescription('while sending an announcement'),
+              ),
+            );
+          }),
+        );
+      }
+    }
+    _rebuild();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -647,7 +750,9 @@ class _PlacesAutocompleteFieldState extends State<PlacesAutocompleteField>
     super.didUpdateWidget(oldWidget);
     final controllerChanged = oldWidget.controller != widget.controller;
     final clientChanged =
-        oldWidget.client != widget.client || oldWidget.apiKey != widget.apiKey;
+        oldWidget.client != widget.client ||
+        oldWidget.apiKey != widget.apiKey ||
+        oldWidget.applicationIdentity != widget.applicationIdentity;
     final previousOptions = _options;
     _options = _optionsOf(widget);
     final requestChanged =
@@ -673,10 +778,21 @@ class _PlacesAutocompleteFieldState extends State<PlacesAutocompleteField>
     _syncFocusMode();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A switched app locale applies from the next request. Open results and
+    // the session stay, as the rest of the widget follows it without closing.
+    _appLocale = Localizations.maybeLocaleOf(context);
+    _options = _optionsOf(widget);
+  }
+
   // The widget's search parameters, handed to the controller as one value.
-  static PlacesAutocompleteOptions _optionsOf(PlacesAutocompleteField widget) =>
+  PlacesAutocompleteOptions _optionsOf(PlacesAutocompleteField widget) =>
       PlacesAutocompleteOptions(
-        languageCode: widget.languageCode,
+        languageCode:
+            widget.languageCode ??
+            (widget.strings.locale ?? _appLocale)?.toLanguageTag(),
         regionCode: widget.regionCode,
         origin: widget.origin,
         locationBias: widget.locationBias,
@@ -702,7 +818,8 @@ class _PlacesAutocompleteFieldState extends State<PlacesAutocompleteField>
     controller._attach(this);
     controller.focusNode.addListener(_onFocusChanged);
     controller.textController.addListener(_onTextControllerChanged);
-    controller.addListener(_rebuild);
+    controller.addListener(_onControllerChanged);
+    _announcedStatus = controller.status;
     _hasText = controller.textController.text.isNotEmpty;
   }
 
@@ -712,7 +829,7 @@ class _PlacesAutocompleteFieldState extends State<PlacesAutocompleteField>
   ) {
     controller.focusNode.removeListener(_onFocusChanged);
     controller.textController.removeListener(_onTextControllerChanged);
-    controller.removeListener(_rebuild);
+    controller.removeListener(_onControllerChanged);
     controller._detach(this, client);
   }
 
@@ -738,10 +855,10 @@ class _PlacesAutocompleteFieldState extends State<PlacesAutocompleteField>
   // OverlayPortal copies the overlay's view insets into the suggestions'
   // MediaQuery only when it rebuilds, and it rebuilds only when the field's
   // own MediaQuery changes — which, under a resizing Scaffold, has the bottom
-  // inset removed (Flutter 3.44.0 to 3.47.7 and the 3.50 beta). Without this,
-  // results open while the keyboard hides stay squeezed into the old room, and
-  // results open while it shows run under it. Dialog and fullscreen fields
-  // lay out in their route and need nothing.
+  // inset removed (Flutter 3.44.0 through at least 3.50.3; verified
+  // 2026-12-17). Without this, results open while the keyboard hides stay
+  // squeezed into the old room, and results open while it shows run under
+  // it. Dialog and fullscreen fields lay out in their route and need nothing.
   // ponytail: view metrics only; an inset changed by an app's own MediaQuery
   // is still missed. Drop this once OverlayPortal depends on those values.
   @override
@@ -850,6 +967,7 @@ class _PlacesAutocompleteFieldState extends State<PlacesAutocompleteField>
       // disposed, while the overlay is open.
       client: widget.client,
       apiKey: widget.apiKey,
+      applicationIdentity: widget.applicationIdentity,
       initialText: _controller.textController.text,
       mode: mode,
       decoration: widget.decoration,
@@ -1324,9 +1442,7 @@ class _PlacesAutocompleteFieldState extends State<PlacesAutocompleteField>
     // fullscreen route they sit directly on the route's surface.
     final framed = overlayMode == null;
     final attribution = widget.showPoweredByGoogle
-        ? _PoweredByGoogleAttribution(
-            semanticLabel: _strings.poweredByGoogleLabel,
-          )
+        ? _GoogleMapsLogo(semanticLabel: _strings.poweredByGoogleLabel)
         : null;
     final items = <Widget>[
       for (var index = 0; index < suggestions.length; index++)
@@ -1417,7 +1533,10 @@ class _PlacesAutocompleteFieldState extends State<PlacesAutocompleteField>
         ),
         if (attribution != null)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            // On top of the logo's own clear space: 16 from the side, as the
+            // rows' text is, and 12 from the bottom, clear of a dialog's
+            // rounded corner.
+            padding: const EdgeInsets.fromLTRB(6, 0, 6, 7),
             child: Align(
               alignment: AlignmentDirectional.centerEnd,
               child: attribution,
@@ -1488,10 +1607,13 @@ class _PlacesAutocompleteFieldState extends State<PlacesAutocompleteField>
       ),
     };
     // Its own Material, so the tile colour and ink paint here even inside a
-    // custom suggestions view with no Material of its own.
+    // custom suggestions view with no Material of its own. One node per row:
+    // ListTile's own would tell a screen reader "not selected" on every row.
     return Semantics(
       button: true,
-      label: label,
+      label: item.distanceText == null ? label : '$label, ${item.distanceText}',
+      onTap: item.onSelected,
+      excludeSemantics: true,
       child: Material(type: MaterialType.transparency, child: tile),
     );
   }
@@ -1622,7 +1744,9 @@ class _PlacesAutocompleteFieldState extends State<PlacesAutocompleteField>
   }
 }
 
-/// Scrolls its row into view when the keyboard highlights it.
+/// Scrolls its row into view and marks it `selected` for screen readers when
+/// the keyboard highlights it; other rows carry no selected state, so a screen
+/// reader does not read "not selected" on each.
 class _RevealWhenHighlighted extends StatefulWidget {
   const _RevealWhenHighlighted({
     required this.highlighted,
@@ -1663,8 +1787,12 @@ class _RevealWhenHighlightedState extends State<_RevealWhenHighlighted> {
     }
   }
 
+  // Wraps the row whatever builds it, so custom rows get it too.
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) => Semantics(
+    selected: widget.highlighted ? true : null,
+    child: widget.child,
+  );
 }
 
 class _InfoTile extends StatelessWidget {
@@ -1689,22 +1817,39 @@ class _InfoTile extends StatelessWidget {
   }
 }
 
-class _PoweredByGoogleAttribution extends StatelessWidget {
-  const _PoweredByGoogleAttribution({required this.semanticLabel});
+class _GoogleMapsLogo extends StatelessWidget {
+  const _GoogleMapsLogo({required this.semanticLabel});
 
   final String semanticLabel;
 
   @override
   Widget build(BuildContext context) {
-    final brightness = Theme.of(context).brightness;
-    final assetName = brightness == Brightness.dark
-        ? 'assets/google_dark.png'
-        : 'assets/google_light.png';
-    return Image.asset(
-      assetName,
-      package: 'google_places_sdk_flutter',
-      height: 18,
-      semanticLabel: semanticLabel,
+    // The colour of the surface the logo is drawn on — the card, the dialog,
+    // the page, or an app's own Material in a custom view. Without one (a
+    // transparent Material), the theme's brightness.
+    // A see-through Material shows what is behind it, so it says nothing.
+    final material = Material.maybeOf(context)?.color;
+    final background = material == null || material.a == 0 ? null : material;
+    // Whichever logo contrasts more: below luminance 0.21 white and #1F1F1F
+    // reach the same 4.1:1. estimateBrightnessForColor splits at 0.34, which
+    // puts white on mid-tones the dark logo reads better on.
+    final dark = background == null
+        ? Theme.of(context).brightness == Brightness.dark
+        : background.computeLuminance() < 0.21;
+    // Google's logo files, unmodified: #1F1F1F for light surfaces, white for
+    // dark ones. Google: 16–19 dp tall; clear space 10 dp left, right and
+    // top, 5 dp below.
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 10, 10, 5),
+      child: Image.asset(
+        dark ? 'assets/google_maps_dark.png' : 'assets/google_maps_light.png',
+        package: 'google_places_sdk_flutter',
+        // 392 × 72 px at 4x. Both sides set, so the space is held before the
+        // image loads.
+        width: 98,
+        height: 18,
+        semanticLabel: semanticLabel,
+      ),
     );
   }
 }

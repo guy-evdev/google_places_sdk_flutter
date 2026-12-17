@@ -194,13 +194,14 @@ class PlacesSuggestionsViewData {
   /// Runs the failed search again.
   final VoidCallback onRetry;
 
-  /// Google's "Powered by Google" attribution, or `null` when
-  /// `showPoweredByGoogle` is `false`.
+  /// The Google Maps logo, or `null` when `showPoweredByGoogle` is `false`.
   ///
-  /// Google requires attribution beside its data when no Google map is shown;
-  /// see the
-  /// [Places API policies](https://developers.google.com/maps/documentation/places/web-service/policies).
-  /// Place it in your view.
+  /// Google requires suggestions shown without a Google map to carry this
+  /// logo in the same container; see the
+  /// [Places API policies](https://developers.google.com/maps/documentation/places/web-service/policies#logo).
+  /// Place it in your view, on the same surface as the suggestions. It brings
+  /// Google's clear space with it and picks its dark or white version from
+  /// the nearest `Material`'s colour.
   final Widget? attribution;
 
   /// The package's own view for this state, to return unchanged or to wrap.

@@ -18,7 +18,7 @@ const _place = PlaceSuggestion(
   secondaryText: StructuredText(text: 'Main Street'),
 );
 
-class _RecordingBackend implements PlacesBackend {
+final class _RecordingBackend extends PlacesBackend {
   final List<String> calls = <String>[];
   final List<AutocompleteRequest> autocompleteRequests =
       <AutocompleteRequest>[];
@@ -54,13 +54,6 @@ class _RecordingBackend implements PlacesBackend {
 
   @override
   Future<void> close() async {}
-
-  // Any other operation is a request this flow must never send.
-  @override
-  dynamic noSuchMethod(Invocation invocation) {
-    calls.add('unexpected ${invocation.memberName}');
-    return super.noSuchMethod(invocation);
-  }
 }
 
 void main() {

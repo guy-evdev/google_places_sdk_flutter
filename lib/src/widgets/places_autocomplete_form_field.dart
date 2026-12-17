@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/place_models.dart';
 import '../places_client.dart';
+import '../places_client_options.dart';
 import 'places_autocomplete_builders.dart';
 import 'places_autocomplete_field.dart';
 import 'places_design_scope.dart';
@@ -23,8 +24,10 @@ import 'places_strings.dart';
 class PlacesAutocompleteFormField extends FormField<PlaceSelection?> {
   /// Creates a Places autocomplete form field.
   ///
-  /// Exactly one of `client` and `apiKey` must be supplied; see
-  /// [PlacesAutocompleteField.client] and [PlacesAutocompleteField.apiKey].
+  /// Exactly one of `client` and `apiKey` must be supplied, and
+  /// `applicationIdentity` only with `apiKey`; see
+  /// [PlacesAutocompleteField.client], [PlacesAutocompleteField.apiKey] and
+  /// [PlacesAutocompleteField.applicationIdentity].
   ///
   /// It takes the same `TextField` options as the field; see
   /// [PlacesAutocompleteField.new]. `restorationId` is the form field's own,
@@ -33,6 +36,7 @@ class PlacesAutocompleteFormField extends FormField<PlaceSelection?> {
     super.key,
     PlacesClient? client,
     String? apiKey,
+    PlacesApplicationIdentity? applicationIdentity,
     PlacesAutocompleteController? controller,
     InputDecoration? decoration,
     PlacesStrings strings = const PlacesStrings(),
@@ -148,6 +152,11 @@ class PlacesAutocompleteFormField extends FormField<PlaceSelection?> {
          'Pass exactly one of client or apiKey.',
        ),
        assert(
+         applicationIdentity == null || apiKey != null,
+         'Pass applicationIdentity with apiKey. With a client, set it in that '
+         "client's PlacesClientOptions.",
+       ),
+       assert(
          suggestionBuilder == null || suggestionItemBuilder == null,
          'Pass suggestionItemBuilder or the deprecated suggestionBuilder, '
          'not both.',
@@ -175,6 +184,7 @@ class PlacesAutocompleteFormField extends FormField<PlaceSelection?> {
              builder: (effectiveController) => PlacesAutocompleteField(
                client: client,
                apiKey: apiKey,
+               applicationIdentity: applicationIdentity,
                controller: effectiveController,
                decoration: effectiveDecoration,
                strings: strings,

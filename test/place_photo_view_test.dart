@@ -10,7 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 /// Answers photo-media requests with completers the test resolves, so every
 /// state and ordering can be driven by hand.
-class _PhotoBackend implements PlacesBackend {
+final class _PhotoBackend extends PlacesBackend {
   final List<PhotoMediaRequest> requests = <PhotoMediaRequest>[];
   final List<PlacesCancellationToken?> tokens = <PlacesCancellationToken?>[];
   final List<Completer<PlacePhotoMedia>> responses =
@@ -34,9 +34,6 @@ class _PhotoBackend implements PlacesBackend {
 
   @override
   Future<void> close() async {}
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 const _photo = PlacePhoto(

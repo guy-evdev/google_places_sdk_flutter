@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/place_models.dart';
 import '../places_client.dart';
+import '../places_client_options.dart';
 import 'places_autocomplete_builders.dart';
 import 'places_autocomplete_field.dart';
 import 'places_design_scope.dart';
@@ -37,7 +38,8 @@ enum PlacesAutocompleteOverlayMode {
 class PlacesAutocompleteOverlay extends StatelessWidget {
   /// Creates a standalone autocomplete overlay.
   ///
-  /// Exactly one of [client] and [apiKey] must be supplied.
+  /// Exactly one of [client] and [apiKey] must be supplied, and
+  /// [applicationIdentity] only with [apiKey].
   ///
   /// It takes the same `TextField` options as the field, passed to its search
   /// field; see [PlacesAutocompleteField.new].
@@ -45,6 +47,7 @@ class PlacesAutocompleteOverlay extends StatelessWidget {
     super.key,
     this.client,
     this.apiKey,
+    this.applicationIdentity,
     required this.controller,
     required this.mode,
     this.title,
@@ -147,6 +150,11 @@ class PlacesAutocompleteOverlay extends StatelessWidget {
          'Pass exactly one of client or apiKey.',
        ),
        assert(
+         applicationIdentity == null || apiKey != null,
+         'Pass applicationIdentity with apiKey. With a client, set it in that '
+         "client's PlacesClientOptions.",
+       ),
+       assert(
          suggestionBuilder == null || suggestionItemBuilder == null,
          'Pass suggestionItemBuilder or the deprecated suggestionBuilder, '
          'not both.',
@@ -163,11 +171,21 @@ class PlacesAutocompleteOverlay extends StatelessWidget {
   /// See [PlacesAutocompleteField.apiKey].
   final String? apiKey;
 
+  /// Identifies the app to Google for an [apiKey] restricted to your Android
+  /// or iOS app. Only with [apiKey]; see
+  /// [PlacesAutocompleteField.applicationIdentity].
+  final PlacesApplicationIdentity? applicationIdentity;
+
   /// The search's controller. The overlay's own parameters and client apply
   /// while it uses it; see [PlacesAutocompleteField.controller].
   final PlacesAutocompleteController controller;
 
   /// Whether the overlay should be presented as a dialog or fullscreen route.
+  ///
+  /// The dialog's barrier is the app's `DialogTheme.barrierColor` when set.
+  /// Otherwise it is the colour scheme's scrim at 32 % opacity on Material 3
+  /// (the default of current `material_ui` dialogs), and black at 54 % on
+  /// Material 2.
   final PlacesAutocompleteOverlayMode mode;
 
   /// Title for the search surface. Defaults to [PlacesStrings.overlayTitle].
@@ -191,10 +209,11 @@ class PlacesAutocompleteOverlay extends StatelessWidget {
   /// [PlacesStrings].
   final PlacesStrings strings;
 
-  /// Preferred BCP-47 language code for autocomplete results.
+  /// Language of Google's results, as a BCP-47 tag such as `'pt-BR'`.
   ///
-  /// This is the language of Google's results only. The overlay's own text
-  /// follows the app's language; see [PlacesStrings.locale].
+  /// When unset, the overlay asks for the app's language, with its region:
+  /// [strings]' [PlacesStrings.locale], else the app's active `Locale`. See
+  /// [PlacesAutocompleteField.languageCode].
   final String? languageCode;
 
   /// Preferred CLDR region code for autocomplete results.
@@ -275,7 +294,9 @@ class PlacesAutocompleteOverlay extends StatelessWidget {
   /// Whether the overlay's field can be interacted with.
   final bool enabled;
 
-  /// Whether the Powered by Google attribution should be shown.
+  /// Whether the Google Maps logo is shown under the suggestions.
+  ///
+  /// See [PlacesAutocompleteField.showPoweredByGoogle] for Google's rule.
   final bool showPoweredByGoogle;
 
   /// Whether autocomplete should include query suggestions as well as places.
@@ -389,7 +410,9 @@ class PlacesAutocompleteOverlay extends StatelessWidget {
   /// ```
   ///
   /// Pass exactly one of [client] and [apiKey]. Given a key, the overlay
-  /// creates its own client and closes it once the overlay has closed.
+  /// creates its own client and closes it once the overlay has closed. For a
+  /// key restricted to your Android or iOS app, also pass
+  /// [applicationIdentity]; see [PlacesAutocompleteField.applicationIdentity].
   ///
   /// It takes the same `TextField` options as the field, passed to the search
   /// field; see [PlacesAutocompleteField.new].
@@ -408,6 +431,7 @@ class PlacesAutocompleteOverlay extends StatelessWidget {
     BuildContext context, {
     PlacesClient? client,
     String? apiKey,
+    PlacesApplicationIdentity? applicationIdentity,
     PlacesAutocompleteController? controller,
     String initialText = '',
     PlacesAutocompleteOverlayMode mode = PlacesAutocompleteOverlayMode.dialog,
@@ -521,6 +545,7 @@ class PlacesAutocompleteOverlay extends StatelessWidget {
     final child = PlacesAutocompleteOverlay(
       client: client,
       apiKey: apiKey,
+      applicationIdentity: applicationIdentity,
       controller: effectiveController,
       mode: mode,
       title: title,
@@ -638,7 +663,7 @@ class PlacesAutocompleteOverlay extends StatelessWidget {
         DialogRoute<PlaceSelection>(
           context: context,
           themes: themes,
-          barrierColor: DialogTheme.of(context).barrierColor ?? Colors.black54,
+          barrierColor: _dialogBarrierColor(context),
           barrierLabel:
               Localizations.of<MaterialLocalizations>(
                 context,
@@ -673,6 +698,17 @@ class PlacesAutocompleteOverlay extends StatelessWidget {
   }
 
   // The title row, the field, one result row, and the attribution.
+  // material_ui's own showDialog default from 1.12: the scheme's scrim at 32 %
+  // on Material 3, black54 on Material 2. The default is private there, so it
+  // is mirrored here; material_ui before 1.12 used black54 on both.
+  static Color _dialogBarrierColor(BuildContext context) {
+    final theme = Theme.of(context);
+    return DialogTheme.of(context).barrierColor ??
+        (theme.useMaterial3
+            ? theme.colorScheme.scrim.withValues(alpha: 0.32)
+            : Colors.black54);
+  }
+
   static const double _minPinnedDialogHeight = 240;
 
   @override
@@ -688,6 +724,7 @@ class PlacesAutocompleteOverlay extends StatelessWidget {
     final field = PlacesAutocompleteField(
       client: client,
       apiKey: apiKey,
+      applicationIdentity: applicationIdentity,
       controller: controller,
       decoration: decoration,
       strings: strings,

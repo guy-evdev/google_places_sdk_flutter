@@ -1,0 +1,71 @@
+name: Bug report
+description: Something does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Never paste an API key, access token or proxy credential.** Redact it
+        (for example `AIza...REDACTED`) in code, logs and screenshots. If a key
+        was pasted by mistake, rotate it.
+  - type: input
+    id: package_version
+    attributes:
+      label: Package version
+      description: The `google_places_sdk_flutter` version in your `pubspec.lock`.
+      placeholder: "0.8.0"
+    validations:
+      required: true
+  - type: textarea
+    id: flutter_version
+    attributes:
+      label: Flutter version
+      description: Output of `flutter --version`.
+      render: shell
+    validations:
+      required: true
+  - type: checkboxes
+    id: platforms
+    attributes:
+      label: Platforms where it happens
+      options:
+        - label: Android
+        - label: iOS
+        - label: web
+        - label: web --wasm
+        - label: macOS
+        - label: Windows
+        - label: Linux
+    validations:
+      required: true
+  - type: dropdown
+    id: entry_point
+    attributes:
+      label: Entry point
+      options:
+        - Search field (PlacesAutocompleteField)
+        - Form field (PlacesAutocompleteFormField)
+        - Dialog or full screen (PlacesAutocompleteOverlay.show)
+        - PlacesAutocompleteController
+        - PlacesClient
+        - PlacePhotoView
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: >-
+        The smallest code that shows the problem, with the steps to trigger it
+        and what you expected instead. A runnable repository or gist is best.
+      render: dart
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: The error message, the `PlacesException` kind, or a screenshot. Redact keys.
+    validations:
+      required: true

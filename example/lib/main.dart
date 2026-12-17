@@ -3,9 +3,18 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 const _apiKey = String.fromEnvironment('GOOGLE_MAPS_API_KEY');
+const _androidCertSha1 = String.fromEnvironment('ANDROID_CERT_SHA1');
 const _proxyPlacesUrl = String.fromEnvironment('PLACES_PROXY_URL');
 const _proxyTimeZoneUrl = String.fromEnvironment('PLACES_PROXY_TIME_ZONE_URL');
 const _proxyAccessToken = String.fromEnvironment('PLACES_PROXY_ACCESS_TOKEN');
+
+/// The identity an app-restricted key needs; web and desktop send nothing.
+const exampleApplicationIdentity = PlacesApplicationIdentity.app(
+  android: _androidCertSha1 == ''
+      ? null
+      : (packageName: 'com.example.example', certificateSha1: _androidCertSha1),
+  iosBundleId: 'com.example.example',
+);
 
 bool get _hasClientConfiguration =>
     _apiKey.isNotEmpty || _proxyPlacesUrl.isNotEmpty;
@@ -26,13 +35,17 @@ PlacesClient _createPlacesClient() {
   }
   return PlacesClient(
     apiKey: _apiKey,
-    options: const PlacesClientOptions(requestTimeout: Duration(seconds: 15)),
+    options: const PlacesClientOptions(
+      requestTimeout: Duration(seconds: 15),
+      applicationIdentity: exampleApplicationIdentity,
+    ),
   );
 }
 
+// No field Maps JavaScript lacks (such as `googleMapsTypeLabel`): on web it
+// would send the details over HTTP, outside the autocomplete billing session.
 const _exampleDetailsFields = <PlaceField>{
   ...PlaceFieldPresets.rich,
-  PlaceField.googleMapsTypeLabel,
   PlaceField.openingDate,
   PlaceField.googleMapsLinks,
   PlaceField.priceRange,
@@ -54,6 +67,16 @@ List<String> _addressLines(PlaceData place) => <String>[
   if (place.country case final value?) 'country: $value',
   if (place.countryShort case final value?) 'countryShort: $value',
 ];
+
+/// Business status and "open now" from the typed hours, one per line.
+List<String> _statusLines(PlaceData place) {
+  final hours = place.currentHours;
+  return <String>[
+    if (place.businessStatusValue case final status?) 'status: ${status.name}',
+    if (hours?.openNow case final open?) 'open now: $open',
+    if (hours?.nextOpenTime case final next?) 'next opens: $next',
+  ];
+}
 
 void main() {
   runApp(const ExampleApp());
@@ -347,7 +370,6 @@ class _ExampleAppState extends State<ExampleApp> {
             controller: _controller,
             decoration: _fieldDecoration,
             strings: _strings,
-            languageCode: _demoLocale.locale.languageCode,
             origin: _origin,
             fetchPlaceDetailsOnSelection: _fetchPlaceDetails,
             fetchTimeZoneOnSelection: _fetchTimeZoneOnSelection,
@@ -398,7 +420,6 @@ class _ExampleAppState extends State<ExampleApp> {
               controller: _controller,
               decoration: _fieldDecoration,
               strings: _strings,
-              languageCode: _demoLocale.locale.languageCode,
               origin: _origin,
               fetchPlaceDetailsOnSelection: _fetchPlaceDetails,
               fetchTimeZoneOnSelection: _fetchTimeZoneOnSelection,
@@ -472,6 +493,16 @@ class _ExampleAppState extends State<ExampleApp> {
           ),
           const SizedBox(height: 24),
         ],
+        if (_apiKey.isNotEmpty) ...<Widget>[
+          Center(
+            child: NoClientSearchButton(
+              apiKey: _apiKey,
+              onSelection: (selection) =>
+                  setState(() => _selection = selection),
+            ),
+          ),
+          const SizedBox(height: 24),
+        ],
         if (_selection != null)
           Card(
             child: ListTile(
@@ -501,8 +532,17 @@ class _ExampleAppState extends State<ExampleApp> {
                     for (final line in lines) Text(line),
                     const SizedBox(height: 16),
                   ],
-                  if (_selection!.place!.googleMapsTypeLabel != null ||
-                      _selection!.place!.openingDate != null ||
+                  if (_statusLines(_selection!.place!) case final lines
+                      when lines.isNotEmpty) ...<Widget>[
+                    Text(
+                      'Business status and hours',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 8),
+                    for (final line in lines) Text(line),
+                    const SizedBox(height: 16),
+                  ],
+                  if (_selection!.place!.openingDate != null ||
                       _selection!.place!.priceRange != null ||
                       _selection!.place!.timeZone != null ||
                       _selection!.place!.transitStation != null) ...<Widget>[
@@ -511,11 +551,6 @@ class _ExampleAppState extends State<ExampleApp> {
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     const SizedBox(height: 8),
-                    if (_selection!.place!.googleMapsTypeLabel != null)
-                      Text(
-                        'typeLabel: '
-                        '${_selection!.place!.googleMapsTypeLabel!.text}',
-                      ),
                     if (_selection!.place!.openingDate != null)
                       Text(
                         'openingDate: '
@@ -608,7 +643,6 @@ class _ExampleAppState extends State<ExampleApp> {
       mode: mode,
       decoration: _fieldDecoration,
       strings: _strings,
-      languageCode: _demoLocale.locale.languageCode,
       origin: _origin,
       fetchPlaceDetailsOnSelection: _fetchPlaceDetails,
       fetchTimeZoneOnSelection: _fetchTimeZoneOnSelection,
@@ -793,8 +827,10 @@ class _ExampleAppState extends State<ExampleApp> {
       }
     });
 
-    final request = TextSearchRequest(
+    // PlacesClient does not read the app's locale; the widgets do.
+    final firstPage = TextSearchRequest(
       textQuery: query,
+      languageCode: _demoLocale.locale.toLanguageTag(),
       fields: const <PlaceField>{
         ...PlaceFieldPresets.minimal,
         PlaceField.businessStatus,
@@ -803,9 +839,7 @@ class _ExampleAppState extends State<ExampleApp> {
         PlaceField.openingDate,
         PlaceField.googleMapsTypeLabel,
       },
-      languageCode: _demoLocale.locale.languageCode,
       pageSize: _configuration.pageSize,
-      pageToken: pageToken,
       priceLevels: const <PlacePriceLevel>[
         PlacePriceLevel.inexpensive,
         PlacePriceLevel.moderate,
@@ -813,6 +847,9 @@ class _ExampleAppState extends State<ExampleApp> {
       includePureServiceAreaBusinesses: true,
       includeFutureOpeningBusinesses: true,
     );
+    final request = pageToken == null
+        ? firstPage
+        : firstPage.copyWith(pageToken: pageToken);
 
     try {
       if (_configuration.textSearchMode == TextSearchMode.paged) {
@@ -1291,6 +1328,42 @@ Widget _customSuggestionRow(
     subtitle: subtitle == null ? null : Text(subtitle),
     tileColor: item.highlighted ? Theme.of(context).focusColor : null,
     onTap: item.onSelected,
+  );
+}
+
+/// The no-client form: `apiKey:` plus `applicationIdentity:`, with no `client:`;
+/// the overlay makes its own client from them and closes it.
+class NoClientSearchButton extends StatelessWidget {
+  /// Creates the button.
+  const NoClientSearchButton({
+    required this.apiKey,
+    required this.onSelection,
+    super.key,
+  });
+
+  /// The key the overlay's own client uses.
+  final String apiKey;
+
+  /// Called with the picked place.
+  final ValueChanged<PlaceSelection> onSelection;
+
+  /// The identity sent with [apiKey]; the same value the shared client uses.
+  PlacesApplicationIdentity get applicationIdentity =>
+      exampleApplicationIdentity;
+
+  @override
+  Widget build(BuildContext context) => OutlinedButton(
+    onPressed: () async {
+      final selection = await PlacesAutocompleteOverlay.show(
+        context,
+        apiKey: apiKey,
+        applicationIdentity: applicationIdentity,
+      );
+      if (selection != null) {
+        onSelection(selection);
+      }
+    },
+    child: const Text('Search with the key directly'),
   );
 }
 

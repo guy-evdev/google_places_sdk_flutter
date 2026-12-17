@@ -13,65 +13,125 @@ enum PlacesHttpClientOwnership {
   placesClient,
 }
 
-/// Google Maps application restriction headers for direct mobile REST calls.
+/// Identifies the app to Google, so an API key restricted to Android or iOS
+/// apps accepts its requests.
+///
+/// In the Google Cloud console an API key can carry an *application
+/// restriction*: it then works only for the Android apps (package name and
+/// signing-certificate SHA-1) or iOS apps (bundle ID) listed on it. Google
+/// checks this through request headers, which this value supplies.
+///
+/// For an app that runs on several platforms, use [PlacesApplicationIdentity.app]:
+///
+/// ```dart
+/// const identity = PlacesApplicationIdentity.app(
+///   android: (
+///     packageName: 'com.example.app',
+///     certificateSha1: 'BB:0D:AC:74:D3:21:E1:43:67:71:9B:62:91:AF:A1:66:6E:44:5D:75',
+///   ),
+///   iosBundleId: 'com.example.app',
+/// );
+/// ```
+///
+/// Platform behaviour of an identity made with [PlacesApplicationIdentity.app]:
+///
+/// | Running on | Headers sent |
+/// | --- | --- |
+/// | Android | `X-Android-Package` and `X-Android-Cert` |
+/// | iOS | `X-Ios-Bundle-Identifier` |
+/// | Web, including a phone's browser | none |
+/// | macOS, Windows, Linux | none |
+///
+/// No header is sent for a platform whose half is not supplied. Nothing is
+/// ever sent to a proxy. The platform is read from `kIsWeb` and
+/// `defaultTargetPlatform`.
+///
+/// [PlacesApplicationIdentity.android] and [PlacesApplicationIdentity.ios]
+/// always send their own headers, whatever the platform, and the web backend
+/// rejects them with the configuration code
+/// `unsupported_web_application_identity`.
+///
+/// Identity values never appear in [toString] or in error messages.
 @immutable
 class PlacesApplicationIdentity {
-  const PlacesApplicationIdentity._({
-    required this.androidPackageName,
-    required this.androidCertificateFingerprint,
-    required this.iosBundleIdentifier,
-  });
-
-  /// Creates Android package and SHA-1 certificate identity headers.
+  /// Creates an Android package and SHA-1 certificate identity, sent on every
+  /// platform. Prefer [PlacesApplicationIdentity.app] in a cross-platform app.
   const PlacesApplicationIdentity.android(
     String packageName,
     String sha1CertificateFingerprint,
-  ) : this._(
-        androidPackageName: packageName,
-        androidCertificateFingerprint: sha1CertificateFingerprint,
-        iosBundleIdentifier: null,
-      );
+  ) : _android = (
+        packageName: packageName,
+        certificateSha1: sha1CertificateFingerprint,
+      ),
+      iosBundleIdentifier = null,
+      _byPlatform = false;
 
-  /// Creates an iOS bundle-identifier identity header.
+  /// Creates an iOS bundle-identifier identity, sent on every platform.
+  /// Prefer [PlacesApplicationIdentity.app] in a cross-platform app.
   const PlacesApplicationIdentity.ios(String bundleIdentifier)
-    : this._(
-        androidPackageName: null,
-        androidCertificateFingerprint: null,
-        iosBundleIdentifier: bundleIdentifier,
-      );
+    : _android = null,
+      iosBundleIdentifier = bundleIdentifier,
+      _byPlatform = false;
 
-  /// Android application package name, when this is an Android identity.
-  final String? androidPackageName;
+  /// Creates one identity for every platform the app runs on.
+  ///
+  /// The [android] half is sent only on Android and [iosBundleId] only on
+  /// iOS; on web and desktop nothing is sent and no error is raised. Supply
+  /// at least one of them. `certificateSha1` is the colon-separated SHA-1
+  /// fingerprint of the app's signing certificate.
+  ///
+  /// Every supplied half is validated when the client is created, on any
+  /// platform, so a malformed iOS value is reported on Android too. A widget
+  /// given `apiKey:` creates its client when first built, so a malformed
+  /// value throws there, not through `onError`.
+  const PlacesApplicationIdentity.app({
+    ({String packageName, String certificateSha1})? android,
+    String? iosBundleId,
+  }) : assert(
+         android != null || iosBundleId != null,
+         'Pass android, iosBundleId, or both.',
+       ),
+       _android = android,
+       iosBundleIdentifier = iosBundleId,
+       _byPlatform = true;
 
-  /// Android SHA-1 signing-certificate fingerprint.
-  final String? androidCertificateFingerprint;
+  final ({String packageName, String certificateSha1})? _android;
 
-  /// iOS bundle identifier, when this is an iOS identity.
+  /// Android application package name, when supplied.
+  String? get androidPackageName => _android?.packageName;
+
+  /// Android SHA-1 signing-certificate fingerprint, when supplied.
+  String? get androidCertificateFingerprint => _android?.certificateSha1;
+
+  /// iOS bundle identifier, when supplied.
   final String? iosBundleIdentifier;
 
-  bool get _isAndroid => androidPackageName != null;
+  /// Whether the headers depend on the running platform (`.app`).
+  final bool _byPlatform;
 
   /// Throws a [PlacesException] of kind [PlacesErrorKind.configuration] when
-  /// the package name, certificate fingerprint, or bundle identifier is not
-  /// in a valid format. Called before any request is sent with this identity.
+  /// a supplied package name, certificate fingerprint, or bundle identifier
+  /// is not in a valid format. Called before any request is sent with this
+  /// identity.
   void validate() {
-    if (_isAndroid) {
-      final packageName = androidPackageName!;
-      if (!_androidPackageName.hasMatch(packageName)) {
+    final android = _android;
+    if (android != null) {
+      if (!_androidPackageName.hasMatch(android.packageName)) {
         throw const PlacesException.configuration(
           'The Android package name is not valid.',
           code: 'invalid_android_package_name',
         );
       }
-      if (!_sha1Fingerprint.hasMatch(androidCertificateFingerprint!)) {
+      if (!_sha1Fingerprint.hasMatch(android.certificateSha1)) {
         throw const PlacesException.configuration(
           'The Android SHA-1 certificate fingerprint is not valid.',
           code: 'invalid_android_certificate_fingerprint',
         );
       }
-      return;
     }
-    if (!_iosBundleIdentifier.hasMatch(iosBundleIdentifier!)) {
+    final bundleIdentifier = iosBundleIdentifier;
+    if (bundleIdentifier != null &&
+        !_iosBundleIdentifier.hasMatch(bundleIdentifier)) {
       throw const PlacesException.configuration(
         'The iOS bundle identifier is not valid.',
         code: 'invalid_ios_bundle_identifier',
@@ -79,25 +139,52 @@ class PlacesApplicationIdentity {
     }
   }
 
-  /// The request headers that identify the app to Google:
-  /// `X-Android-Package` and `X-Android-Cert`, or `X-Ios-Bundle-Identifier`.
+  /// The request headers that identify the app to Google on the running
+  /// platform: `X-Android-Package` and `X-Android-Cert`,
+  /// `X-Ios-Bundle-Identifier`, or none. See the class documentation for the
+  /// platform table.
   ///
   /// Throws as [validate] does when the identity is not valid.
   Map<String, String> get headers {
     validate();
-    if (_isAndroid) {
-      return <String, String>{
-        'X-Android-Package': androidPackageName!,
-        'X-Android-Cert': androidCertificateFingerprint!.toUpperCase(),
-      };
-    }
-    return <String, String>{'X-Ios-Bundle-Identifier': iosBundleIdentifier!};
+    final platform = kIsWeb ? null : defaultTargetPlatform;
+    final sendAndroid = !_byPlatform || platform == TargetPlatform.android;
+    final sendIos = !_byPlatform || platform == TargetPlatform.iOS;
+    return <String, String>{
+      if (_android case final half? when sendAndroid) ...<String, String>{
+        'X-Android-Package': half.packageName,
+        'X-Android-Cert': half.certificateSha1.toUpperCase(),
+      },
+      if (sendIos && iosBundleIdentifier != null)
+        'X-Ios-Bundle-Identifier': iosBundleIdentifier!,
+    };
   }
 
   @override
-  String toString() => _isAndroid
-      ? 'PlacesApplicationIdentity.android(${androidPackageName!}, <redacted>)'
-      : 'PlacesApplicationIdentity.ios(${iosBundleIdentifier!})';
+  bool operator ==(Object other) =>
+      other is PlacesApplicationIdentity &&
+      other._android == _android &&
+      other.iosBundleIdentifier == iosBundleIdentifier &&
+      other._byPlatform == _byPlatform;
+
+  @override
+  int get hashCode => Object.hash(_android, iosBundleIdentifier, _byPlatform);
+
+  /// Names the constructor and which platforms are configured; the identity
+  /// values themselves are always redacted.
+  @override
+  String toString() {
+    if (!_byPlatform) {
+      return _android != null
+          ? 'PlacesApplicationIdentity.android(<redacted>)'
+          : 'PlacesApplicationIdentity.ios(<redacted>)';
+    }
+    final halves = [
+      if (_android != null) 'android: <redacted>',
+      if (iosBundleIdentifier != null) 'iosBundleId: <redacted>',
+    ];
+    return 'PlacesApplicationIdentity.app(${halves.join(', ')})';
+  }
 
   static final RegExp _androidPackageName = RegExp(
     r'^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$',
@@ -270,9 +357,12 @@ class PlacesClientOptions {
   /// Internally created clients are always owned and closed by the package.
   final PlacesHttpClientOwnership httpClientOwnership;
 
-  /// Optional mobile application identity for direct REST key restrictions.
+  /// Identifies the app to Google for an API key restricted to Android or
+  /// iOS apps. Use [PlacesApplicationIdentity.app] in a cross-platform app.
   ///
-  /// These headers are never sent to a configured proxy.
+  /// The headers go only to Google, never to a configured proxy. On web and
+  /// desktop an [PlacesApplicationIdentity.app] value sends nothing; see
+  /// [PlacesApplicationIdentity] for the platform table.
   final PlacesApplicationIdentity? applicationIdentity;
 
   /// Browser-specific script loading and HTTP fallback behavior.

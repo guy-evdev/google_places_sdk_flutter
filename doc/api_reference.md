@@ -17,6 +17,7 @@ on pub.dev.
 - [Errors, Validation, and Ownership](#errors-validation-and-ownership)
 - [Security and Transports](#security-and-transports)
 - [Text Search Pagination](#text-search-pagination)
+- [Testing and custom transports](#testing-and-custom-transports)
 - [Place Response Accessors](#place-response-accessors)
 - [Version 0.6 release notes](#version-06-release-notes)
 - [Place Field Presets](#place-field-presets)
@@ -39,11 +40,12 @@ unchanged; only the library it is imported from moved. See
 | Field | Type | Default | Notes |
 | --- | --- | --- | --- |
 | `client` | `PlacesClient?` | `null` | Caller-owned client used for every request. Pass exactly one of `client` and `apiKey`. |
-| `apiKey` | `String?` | `null` | The widget creates its own client from this key, closes it on dispose, and replaces it when the key changes. Sends no application identity — use `client` for an app-restricted mobile key. |
+| `apiKey` | `String?` | `null` | The widget creates its own client from this key, closes it on dispose, and replaces it when the key changes. |
+| `applicationIdentity` | `PlacesApplicationIdentity?` | `null` | Only with `apiKey`: sends the headers an app-restricted key needs. See [Application identity](#application-identity). With `client`, set it in that client's `PlacesClientOptions`. |
 | `controller` | `PlacesAutocompleteController?` | `null` | When omitted, the widget owns an internal controller. |
 | `decoration` | `InputDecoration?` | `null` | Falls back to `InputDecoration()` and preserves user styling. In the fullscreen search, where the field sits in the top bar, it has no border unless the decoration sets one. |
 | `strings` | `PlacesStrings` | `const PlacesStrings()` | The widget's own text. Follows the app's language by default; see [Display Strings](#display-strings). |
-| `languageCode` | `String?` | `null` | Preferred BCP-47 language code for autocomplete. |
+| `languageCode` | `String?` | The app's `Locale` | Result language. Unset, the field, form field and `show()` send the app's language-region tag (`PlacesStrings.locale`, else the app's `Localizations`; a script subtag such as `zh-Hant` is kept). A controller used without a widget and `PlacesClient` send nothing unless given. |
 | `regionCode` | `String?` | `null` | Preferred CLDR region code for autocomplete. |
 | `origin` | `PlaceCoordinates?` | `null` | Makes Google return a straight-line distance for each suggestion, which the widget then renders. Does not bias or restrict results. For device location, see the [recipe](recipes.md#using-the-devices-location-as-the-origin) — the package never requests location permission. |
 | `locationBias` | `LocationBias?` | `null` | Soft geographic preference. Cannot be combined with `locationRestriction`. |
@@ -55,8 +57,8 @@ unchanged; only the library it is imported from moved. See
 | `fetchPlaceDetailsOnSelection` | `bool` | `true` | Resolves the selected place before `onSelection`, ending the autocomplete session with one Place Details request. `false` skips it. |
 | `fetchTimeZoneOnSelection` | `bool` | `false` | Resolves details and then Google Time Zone data. |
 | `selectionFields` | `Set<PlaceField>` | `PlaceFieldPresets.address` | Details fields used when selection details are fetched. The default is all Essentials. Because this request ends the autocomplete session, one Pro or Enterprise field bills it at Enterprise + Atmosphere. |
-| `selectionLanguageCode` | `String?` | `null` | Overrides `languageCode` for follow-up details. |
-| `selectionRegionCode` | `String?` | `null` | Overrides `regionCode` for follow-up details. |
+| `selectionLanguageCode` | `String?` | resolved `languageCode` | Overrides the autocomplete language for follow-up details. On web the details reuse the Maps JavaScript prediction to keep the billing session, so a value that differs from the autocomplete one is not applied. |
+| `selectionRegionCode` | `String?` | `null` | Overrides `regionCode` for follow-up details. Same web limit as `selectionLanguageCode`. |
 | `selectionTimeZoneAt` | `DateTime?` | `null` | Time-zone timestamp; when omitted, the backend uses now. |
 | `selectionTimeZoneLanguageCode` | `String?` | `null` | Time-zone language; falls back to selection language, then autocomplete language. |
 | `fieldMode` | `PlacesAutocompleteFieldMode` | `PlacesAutocompleteFieldMode.inline` | `inline`, `dialog`, or `fullscreen`. |
@@ -70,7 +72,7 @@ unchanged; only the library it is imported from moved. See
 | `autofocus` | `bool` | `false` | Requests focus when built. |
 | `unfocusOnSelection` | `bool` | `true` | Whether picking a place takes focus from the field, which on a phone hides the keyboard. Inline mode only; the dialog and fullscreen search close on a pick. |
 | `suggestionsViewOpenDirection` | `OptionsViewOpenDirection` | `OptionsViewOpenDirection.mostSpace` | Which side of the field the suggestions open on: the one with more room, or always `down` or `up`. Inline mode only; the dialog and fullscreen search show them below the field. |
-| `showPoweredByGoogle` | `bool` | `true` | Shows required Google attribution for suggestion UI. |
+| `showPoweredByGoogle` | `bool` | `true` | Shows the Google Maps logo Google requires beside suggestions shown without a Google map. Turning it off leaves meeting Google's terms to you. |
 | `includeQueryPredictions` | `bool` | `false` | Adds query suggestions alongside place suggestions. Ignored on web through Maps JavaScript, which has none. |
 | `onQuerySelection` | `ValueChanged<QuerySuggestion>?` | `null` | Called when a query suggestion is selected. |
 | `searchOnQuerySelection` | `bool` | `false` | Whether picking a query suggestion searches for its text at once, in a new billing session. Every field mode. |
@@ -110,6 +112,7 @@ the search for your own UI (see [the recipe](recipes.md#build-your-own-autocompl
 | `textController` | `TextEditingController?` | `null` | Your own; the controller creates one when omitted, and disposes only that one. |
 | `focusNode` | `FocusNode?` | `null` | Your own; the controller creates one when omitted, and disposes only that one. |
 | `apiKey` | `String?` | `null` | For use without a widget: the controller creates a client and closes it in `dispose()`. |
+| `applicationIdentity` | `PlacesApplicationIdentity?` | `null` | Only with `apiKey`; see [Application identity](#application-identity). |
 | `client` | `PlacesClient?` | `null` | For use without a widget: a client you own, never closed by the controller. Not with `apiKey`. |
 | `options` | `PlacesAutocompleteOptions` | `const PlacesAutocompleteOptions()` | What it searches for and what a pick returns, used without a widget. The fields have the widgets' names and defaults: `languageCode` through `selectionTimeZoneLanguageCode`, `maxSuggestions` 5, `minInputLength` 1, `fetchPlaceDetailsOnSelection` `true`, `selectionFields` `PlaceFieldPresets.address`. Changing what it searches for ends the session; `maxSuggestions`, `minInputLength`, and the selection settings apply from the next search or pick. |
 
@@ -130,9 +133,10 @@ fields:
 | --- | --- | --- | --- |
 | `context` | `BuildContext` | Required | Context used for dialog or route presentation. |
 | `client` / `apiKey` | `PlacesClient?` / `String?` | `null` | Exactly one. Given a key, the overlay creates a client and closes it once the overlay has closed. |
+| `applicationIdentity` | `PlacesApplicationIdentity?` | `null` | Only with `apiKey`; see [Application identity](#application-identity). |
 | `controller` | `PlacesAutocompleteController?` | `null` | When omitted, the overlay creates and disposes one. |
 | `initialText` | `String` | `''` | Initial text for an internally owned controller. |
-| `mode` | `PlacesAutocompleteOverlayMode` | `PlacesAutocompleteOverlayMode.dialog` | `dialog` or `fullscreen`. |
+| `mode` | `PlacesAutocompleteOverlayMode` | `PlacesAutocompleteOverlayMode.dialog` | `dialog` or `fullscreen`. A dialog's barrier is the app's `DialogTheme.barrierColor` if set, else the colour scheme's `scrim` at 32 % on Material 3 (black at 54 % on Material 2). Set `DialogTheme.barrierColor` for a different barrier. |
 | `useRootNavigator` | `bool` | `true` | Presents and dismisses with the root navigator. |
 | `title` | `String?` | `null` | Falls back to `strings.overlayTitle`. Shown above the field in `dialog` mode; in `fullscreen` mode the field takes the top bar, so screen readers announce the title as the screen's name instead. |
 
@@ -156,7 +160,7 @@ string, and every other string stays in the widgets' language. See the
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `locale` | `Locale?` | `null` | Language of the widgets' text. `null` uses the app's active locale. A regional tag uses its base language; an unbundled language gets English. Does not change Google's result language (`languageCode`). |
+| `locale` | `Locale?` | `null` | Language of the widgets' text. `null` uses the app's active locale. A regional tag uses its base language; an unbundled language gets English. With `languageCode` unset, the field, form field and `show()` also get results in this language. |
 | `distanceUnits` | `PlacesDistanceUnits?` | `null` | `metric` or `imperial`. `null` follows the device region: imperial in US, GB, LR and MM, otherwise metric. On web the region comes from the browser language, which often has none (metric). |
 
 The English defaults below are what an English or unbundled-language app sees.
@@ -165,10 +169,11 @@ The English defaults below are what an English or unbundled-language app sees.
 | --- | --- | --- |
 | `searchHint` | `'Search places'` | Placeholder in an empty field, unless `decoration` sets `hintText`. |
 | `loadingText` | `'Loading places…'` | While suggestions load. |
-| `noResultsText` | `'No matching places found.'` | When Google returns no suggestions. |
+| `noResultsText` | `'No matching places found.'` | When Google returns no suggestions; also what a screen reader announces then. |
+| `resultsAvailableLabel` | `'Search results available'` | What a screen reader announces once when a new set of suggestions arrives, with no count and never for a stale response. Same in inline, dialog, fullscreen and the form field. The keyboard-highlighted row is exposed as selected, in custom `suggestionItemBuilder` rows too. |
 | `errorText` | `'Unable to load places.'` | When a request fails. |
 | `retryText` | `'Retry'` | The retry button beside `errorText`. |
-| `poweredByGoogleLabel` | `'Powered by Google'` | Screen-reader label of the Google attribution. |
+| `poweredByGoogleLabel` | `'Google Maps'` | Screen-reader label of the Google Maps logo; Google requires "Google Maps". An override is honoured, under your own responsibility for Google's terms. |
 | `overlayTitle` | `'Search places'` | Dialog title; the fullscreen search's screen name for screen readers. Overridden by `title`. |
 | `closeLabel` | `'Close'` | The dialog's close button and the fullscreen back button. |
 | `clearLabel` | `'Clear search'` | Tooltip and screen-reader label of the clear button. |
@@ -244,7 +249,7 @@ examples, including a Cupertino-style search, see the
 | `items` | `List<Widget>` | One built row per suggestion. Use these, so the highlighted row stays in view. |
 | `error` | `PlacesException?` | Why the search failed, with its `kind`, `code`, and `retryable`. |
 | `onRetry` | `VoidCallback` | Runs the failed search again. |
-| `attribution` | `Widget?` | Google's attribution; `null` with `showPoweredByGoogle: false`. |
+| `attribution` | `Widget?` | The Google Maps logo, with its clear space; `null` with `showPoweredByGoogle: false`. |
 | `defaultView` | `Widget` | The package's own view for this state. |
 | `strings` | `PlacesStrings` | The widget's strings, resolved as above, such as `retryText`. |
 
@@ -267,6 +272,7 @@ strips and galleries, see the [recipe](recipes.md#show-place-photos).
 | --- | --- | --- | --- |
 | `photo` | `PlacePhoto` | required | The photo to show. Changing its `name` fetches again. |
 | `apiKey` / `client` | `String?` / `PlacesClient?` | one required | Exactly one. A client made from `apiKey` is owned and closed by the widget; a `client` passed in is never closed. |
+| `applicationIdentity` | `PlacesApplicationIdentity?` | `null` | Only with `apiKey`; see [Application identity](#application-identity). |
 | `width`, `height` | `double?` | `null` | The image's size in logical pixels. Also the size requested from Google: times the device pixel ratio, rounded up, at most 4800. |
 | `maxWidthPx`, `maxHeightPx` | `int?` | `null` | Physical pixels to request, 1–4800. When either is set, they replace the size worked out from `width` and `height`. |
 | `fit` | `BoxFit` | `BoxFit.cover` | How the image fills `width` and `height`. |
@@ -317,14 +323,17 @@ browser, and `proxyOnly` needs a proxy client.
 | `PlacesClient` | `proxyConfiguration` | `PlacesProxyConfiguration?` | `null` | Typed keyless proxy endpoint and authentication configuration. |
 | `PlacesClient` | `proxyBaseUrl` | `String?` | `null` | Deprecated in `0.6.0`; use `proxyConfiguration` or `PlacesClient.proxy()`. Removed in `1.0.0`. |
 | `PlacesClient` | `timeZoneBaseUrl` | `String?` | `null` | Optional Time Zone API base URL. |
-| `PlacesClient` | `httpClient` | `http.Client?` | `null` | IO backend override; unsupported on web. |
+| `PlacesClient` | `httpClient` | `http.Client?` | `null` | IO backend override; unsupported on web. To fake a client in tests, use `PlacesClient.fake()` instead. |
+| `PlacesClient.fake()` | `places`, `suggestions` | `List<PlaceData>`, `List<AutocompleteSuggestion>?` | `const []`, `null` | A client that answers from this data, offline. See [Testing and custom transports](#testing-and-custom-transports). |
+| `PlacesClient.custom()` | `transport` | `PlacesTransport` | Required | Routes every operation through your own `PlacesTransport`. |
+| `PlacesClient.custom()` | `ownership` | `PlacesTransportOwnership` | `caller` | Whether the caller or `PlacesClient.close()` closes the transport. |
 | `PlacesClient.proxy()` | `placesEndpoint` | `Uri` | Required | Keyless Places proxy base endpoint. |
 | `PlacesClient.proxy()` | `timeZoneEndpoint` | `Uri?` | `null` | Exact keyless Time Zone proxy endpoint. |
 | `PlacesClient.proxy()` | `authentication` | `PlacesProxyAuthenticationProvider?` | `null` | Fresh client-to-proxy headers for each request. |
 | `PlacesClient` | `options` | `PlacesClientOptions` | `const PlacesClientOptions()` | Request deadline, ownership, application identity, and web behavior. |
 | `PlacesClientOptions` | `requestTimeout` | `Duration` | 15 seconds | Positive per-operation HTTP or JavaScript deadline. |
 | `PlacesClientOptions` | `httpClientOwnership` | `PlacesHttpClientOwnership` | `caller` | Whether the caller or `PlacesClient` closes an injected client. |
-| `PlacesClientOptions` | `applicationIdentity` | `PlacesApplicationIdentity?` | `null` | Direct Android/iOS REST application-restriction headers; unsupported on web and omitted from proxy traffic. |
+| `PlacesClientOptions` | `applicationIdentity` | `PlacesApplicationIdentity?` | `null` | Application-restriction headers for an app-restricted key; never sent to a proxy. See [Application identity](#application-identity). |
 | `PlacesClientOptions` | `web` | `PlacesWebOptions` | `const PlacesWebOptions()` | Browser script loading and HTTP fallback policy. |
 | `PlacesWebOptions` | `versionChannel` | `PlacesWebVersionChannel` | `weekly` | Injected Maps JavaScript weekly or quarterly channel. |
 | `PlacesWebOptions` | `cspNonce` | `String?` | `null` | Nonce copied to the injected Maps JavaScript element and redacted from diagnostics. |
@@ -401,6 +410,10 @@ Call `PlacesClient.endAutocompleteSession(token)` when the flow is abandoned
 without details. The field, form field, and overlay widgets perform session
 cleanup automatically.
 
+With `languageCode` unset, changing `PlacesStrings.locale` on a mounted widget
+ends its session, as any change to what it searches for does; a change of the
+app's `Locale` applies from the next request and keeps the session.
+
 `PlaceSelection.sessionToken` records the token active at selection time. On
 web, the backend retains the matching JavaScript prediction and resolves it
 with `toPlace().fetchFields()` so the session association is preserved. Cached
@@ -429,7 +442,8 @@ ratings, result counts, and Place Photo dimensions in `1...4800`.
 Injected HTTP clients are caller-owned unless
 `PlacesHttpClientOwnership.placesClient` is selected. Internally created clients
 are always package-owned. Injection is unsupported on web and produces a typed
-configuration error rather than being ignored.
+configuration error rather than being ignored. A transport passed to
+`PlacesClient.custom()` follows `PlacesTransportOwnership` the same way.
 
 ## Security and Transports
 
@@ -440,10 +454,32 @@ authenticated proxy. Endpoint URIs are validated and authentication providers
 cannot override `key`, `X-Goog-Api-Key`, field masks, content headers, or host
 headers.
 
-Direct mobile clients can set `PlacesApplicationIdentity.android(packageName,
-sha1CertificateFingerprint)` or `.ios(bundleIdentifier)`. These values become
-Google's documented application-restriction headers only on direct HTTP
-traffic; they are rejected on web and omitted from proxy traffic.
+### Application identity
+
+Google's application restrictions for an Android or iOS key need the app's
+identity on each request. `PlacesApplicationIdentity.app(android: (packageName:
+..., certificateSha1: ...), iosBundleId: ...)` holds both halves, supplies at
+least one, and sends only what the running platform needs:
+
+| Platform | Headers sent by `.app` |
+| --- | --- |
+| Android | `X-Android-Package` and `X-Android-Cert` (the fingerprint, uppercased) |
+| iOS | `X-Ios-Bundle-Identifier` |
+| Web, including a phone's browser | None, and no error |
+| macOS, Windows, Linux | None |
+
+No header is sent for a platform whose half is absent. Every supplied half is
+validated before the first request, on every platform. `.android(packageName,
+sha1)` and `.ios(bundleIdentifier)` always send their header and are rejected on
+web (`unsupported_web_application_identity`). The identity is never sent to a
+proxy, and neither `toString` nor an error shows its values.
+
+A key carries one application restriction, so use one key per platform; the
+identity stays the same ([Google](https://developers.google.com/maps/api-security-best-practices)).
+
+Pass it as `applicationIdentity:` to a widget, the overlay, a
+`PlacesAutocompleteController` or a `PlacePhotoView` that has an `apiKey:`; with a
+`client:`, set `PlacesClientOptions.applicationIdentity` on that client.
 
 On web, `PlacesWebFallbackPolicy.proxyOnly` requires a proxy for HTTP work and
 `disabled` rejects HTTP work. Deprecated `direct` remains the `0.x`
@@ -462,6 +498,37 @@ the returned `pageToken` (and, if needed, `pageSize`).
 `List<PlaceData>` and intentionally discards the pagination metadata. On web,
 `searchTextPage()` uses the configured HTTP or proxy path because Maps
 JavaScript does not expose REST `nextPageToken` and `searchUri` metadata.
+
+## Testing and custom transports
+
+`PlacesClient.fake()` needs no network, key or transport and works on every
+platform, including web and Wasm: the package loads no Maps script and makes no
+request.
+
+| Operation | Result |
+| --- | --- |
+| Autocomplete | The suggestions whose text contains the typed input, ignoring case. Without `suggestions`, one per place: `displayName` as the main text, `formattedAddress` as the secondary. |
+| `fetchPlace`, `fetchPlaceById` | The whole place with that `id` (`id` or `places/id`). An unknown id is a `PlacesException` of kind `googleApi`, status 404, code `NOT_FOUND`. |
+| Photos, time zones, Text Search, Nearby Search | An unsupported-operation error, so `fetchTimeZoneOnSelection: true` errors on selection. |
+
+Requests are validated like the real client's. For anything else,
+`PlacesClient.custom(transport: ..., ownership: ...)` routes every operation
+through a `PlacesTransport` you extend. It is a `base` class: declare the
+subclass `final class` (or `base class`); `implements` is not allowed, so an
+operation added later reaches your transport with its default.
+
+| `PlacesTransport` method | Default |
+| --- | --- |
+| `autocompleteSuggestions`, `fetchPlace`, `fetchPhotoMedia`, `fetchTimeZone`, `searchTextPage`, `searchNearby` | Unsupported: a `PlacesException` of kind `configuration`, code `PlacesTransport.unsupportedOperationCode` (`'unsupported_operation'`), with `operation` set. |
+| `autocomplete` | The place suggestions of `autocompleteSuggestions`. |
+| `searchText` | The `results` of `searchTextPage`. |
+| `endAutocompleteSession`, `close` | Do nothing. |
+
+The autocomplete widgets need `autocompleteSuggestions` and `fetchPlace`.
+`PlacesTransportOwnership` is `caller` (default; you close the transport) or
+`placesClient` (`PlacesClient.close()` closes it). `PlacesClient.testing` is
+deprecated and removed in `1.0.0`. See [the transport guide](security_and_transports.md#custom-transports-placestransport)
+and [the testing recipe](recipes.md#test-code-that-uses-the-widgets).
 
 ## Place Response Accessors
 
@@ -490,7 +557,30 @@ return a `PlaceTimeZoneData` from the Time Zone API: `timeZoneId`,
 `timeZoneName`, and the `rawOffset` and `dstOffset` that apply at its
 `timestamp`.
 
-Large or evolving payloads—including opening hours, address descriptors, EV
+Opening hours are typed: `PlaceData.regularHours` and `currentHours`, with
+`regularSecondaryHours` and `currentSecondaryHours`, return `PlaceOpeningHours`
+beside the raw maps. It carries `openNow`, `periods`, `weekdayDescriptions`,
+`secondaryHoursType` (Google's raw string), `specialDays` (`PlaceDate`) and
+`nextOpenTime` / `nextCloseTime` in UTC. A `PlaceOpeningHoursPeriod` has `open`
+and `close`; a `null` `close` means always open. A `PlaceOpeningHoursPoint` has
+`day` (0 is Sunday), `hour`, `minute`, `date` and `truncated`. On web, Maps
+JavaScript returns only `periods` and `weekdayDescriptions`; `openNow`, the
+next times and special days come over HTTP.
+
+`PlaceData.businessStatusValue` is a `PlaceBusinessStatus` (`unspecified`,
+`operational`, `closedTemporarily`, `closedPermanently`, `futureOpening`), or
+`null` for a value the package does not know yet; `businessStatus` keeps the raw
+string.
+
+Response models have value equality: `==`, `hashCode` and a short
+`toString` on `PlaceSelection`, the suggestion types, `PlaceData`, the address
+types and everything `PlaceData` contains. Requests have `copyWith`, on `AutocompleteRequest`,
+`PlaceDetailsRequest`, `TextSearchRequest`, `NearbySearchRequest`,
+`TimeZoneRequest` and `PhotoMediaRequest` keeps a parameter you omit and clears
+a nullable one you pass as `null`. Parsed models, and `rawData`, are deeply
+immutable.
+
+Large or evolving payloads—including address descriptors, EV
 and fuel options, generative/review/area summaries, and consumer alerts—are
 exposed as deeply immutable JSON maps or lists. `PlaceData.rawData` is also a
 deeply immutable view of the full response.
@@ -517,6 +607,12 @@ field masks. The table shows each field's Place Details billing tier, as
 published in Google's
 [data fields](https://developers.google.com/maps/documentation/places/web-service/data-fields)
 table (checked 2026-10-20), and which of the package's presets include it.
+Seven fields are not on the Maps JavaScript `Place` class — `name`,
+`googleMapsTypeLabel`, `movedPlace`, `movedPlaceId`, `entrances`,
+`navigationPoints` and `darkIconBackgroundColor`. On web a request that includes
+one goes straight to HTTP, under the fallback policy, and its Place Details
+request is not part of the autocomplete session. `PlaceFieldPresets.all`
+includes `darkIconBackgroundColor`; `recommended` does not.
 
 Google bills a request at the tier of its most expensive field, so the presets
 bill as:
@@ -532,8 +628,8 @@ bill as:
 `all` is every `PlaceField`, built from `PlaceField.values`: it is for exploring the data and for
 admin tools, not for production autocomplete. It always bills at the highest tier, returns the
 largest responses, and grows between package versions as fields are added, so a request that uses
-it can bill differently after an upgrade. Six of its fields — `name`, `googleMapsTypeLabel`,
-`movedPlace`, `movedPlaceId`, `entrances` and `navigationPoints` — are not on the Maps JavaScript
+it can bill differently after an upgrade. Seven of its fields — `name`, `googleMapsTypeLabel`,
+`movedPlace`, `movedPlaceId`, `entrances`, `navigationPoints` and `darkIconBackgroundColor` — are not on the Maps JavaScript
 `Place` class, so on web a request that uses `all` takes the HTTP path, which
 `PlacesWebFallbackPolicy` must allow; a Place Details request on that path is not part of the
 autocomplete session. The field table below omits an `All` column: every row is in it.
@@ -574,6 +670,7 @@ Atmosphere regardless of its fields; see
 | `PlaceField.attributions` | `attributions` | Essentials (IDs Only) | No | No | No | No |
 | `PlaceField.iconMaskBaseUri` | `iconMaskBaseUri` | Pro | No | No | Yes | Yes |
 | `PlaceField.iconBackgroundColor` | `iconBackgroundColor` | Pro | No | No | Yes | Yes |
+| `PlaceField.darkIconBackgroundColor` | `darkIconBackgroundColor` | Pro | No | No | No | No |
 | `PlaceField.utcOffsetMinutes` | `utcOffsetMinutes` | Pro | No | No | No | No |
 | `PlaceField.timeZone` | `timeZone` | Pro | No | No | No | No |
 | `PlaceField.editorialSummary` | `editorialSummary` | Enterprise + Atmosphere | No | No | No | No |

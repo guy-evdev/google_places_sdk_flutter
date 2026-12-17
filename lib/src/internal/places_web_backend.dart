@@ -19,7 +19,7 @@ import 'places_response.dart';
 import 'proxy_transport.dart';
 
 /// Places backend for web builds, using the Google Maps JavaScript library and HTTP.
-class PlacesWebBackend implements PlacesBackend {
+final class PlacesWebBackend extends PlacesBackend {
   /// Creates the backend; throws a configuration error for conflicting or unsupported
   /// options.
   PlacesWebBackend({
@@ -38,9 +38,12 @@ class PlacesWebBackend implements PlacesBackend {
         code: 'conflicting_proxy_configuration',
       );
     }
-    if (options.applicationIdentity != null) {
+    // An `.app` identity validates and sends nothing on web; the
+    // single-platform constructors would send a header, so they are refused.
+    if (options.applicationIdentity?.headers.isNotEmpty ?? false) {
       throw const PlacesException.configuration(
-        'Application identity headers are not supported by the web backend.',
+        'Application identity headers are not supported by the web backend. '
+        'Use PlacesApplicationIdentity.app, which sends nothing on web.',
         code: 'unsupported_web_application_identity',
       );
     }
@@ -87,6 +90,11 @@ class PlacesWebBackend implements PlacesBackend {
   bool get _usesProxy => proxyConfiguration != null || proxyBaseUrl != null;
 
   bool get _usesHttpAsPrimary => _usesProxy && apiKey.trim().isEmpty;
+
+  // Fields Maps JavaScript lacks go straight to HTTP, which honours the
+  // fallback policy, instead of waiting for a Maps JavaScript rejection.
+  bool _needsHttp(Iterable<PlaceField> fields) =>
+      _usesHttpAsPrimary || fields.any(webRestOnlyPlaceFields.contains);
 
   String get _placesBaseUrl =>
       proxyConfiguration?.placesEndpoint.toString() ??
@@ -224,8 +232,14 @@ class PlacesWebBackend implements PlacesBackend {
     PlaceDetailsRequest request, {
     PlacesCancellationToken? cancellationToken,
   }) async {
-    if (_usesHttpAsPrimary) {
-      return _fetchPlaceOverHttp(request, cancellationToken: cancellationToken);
+    if (_needsHttp(request.fields)) {
+      // With a key, the session's token stands for a Maps JavaScript session,
+      // not a REST one, so a REST-only field's request is sent without it.
+      return _fetchPlaceOverHttp(
+        request,
+        includeSessionToken: _usesHttpAsPrimary,
+        cancellationToken: cancellationToken,
+      );
     }
     var usedCachedPrediction = false;
     try {
@@ -267,17 +281,6 @@ class PlacesWebBackend implements PlacesBackend {
           .toDart;
 
       return PlaceData.fromJson(_extractPlaceMap(place, request.fields));
-    } catch (error) {
-      if (!_shouldFallbackToHttp(error)) {
-        rethrow;
-      }
-      // A Dart token used for Maps JavaScript represents a generated JS token,
-      // not a compatible REST token. HTTP fallback is a separate operation.
-      return _fetchPlaceOverHttp(
-        request,
-        includeSessionToken: false,
-        cancellationToken: cancellationToken,
-      );
     } finally {
       if (usedCachedPrediction && request.sessionToken != null) {
         await endAutocompleteSession(request.sessionToken!);
@@ -410,62 +413,55 @@ class PlacesWebBackend implements PlacesBackend {
     TextSearchRequest request, {
     PlacesCancellationToken? cancellationToken,
   }) async {
-    if (_usesHttpAsPrimary || request.pageToken != null) {
+    if (_needsHttp(request.fields) || request.pageToken != null) {
       return (await _searchTextPageOverHttp(
         request,
         cancellationToken: cancellationToken,
       )).results;
     }
-    try {
-      final library = await _loadPlacesLibrary();
-      final placeCtor = library.getProperty('Place'.toJS) as JSFunction;
-      final requestMap = <String, Object?>{
-        'textQuery': request.textQuery,
-        'fields': request.fields.map(webPlaceFieldName).toList(),
-        if (request.languageCode != null) 'language': request.languageCode,
-        if (request.regionCode != null) 'region': request.regionCode,
-        if (request.includedType != null) 'includedType': request.includedType,
-        if (request.strictTypeFiltering) 'strictTypeFiltering': true,
-        if (request.locationBias != null)
-          'locationBias': request.locationBias!.area.toWebJson(),
-        if (request.locationRestriction != null)
-          'locationRestriction': request.locationRestriction!.area.toWebJson(),
-        if (request.pageSize != null) 'maxResultCount': request.pageSize,
-        if (request.pageSize == null && request.maxResultCount != null)
-          'maxResultCount': request.maxResultCount,
-        if (request.priceLevels.isNotEmpty)
-          'priceLevels': request.priceLevels
-              .map((level) => _webPriceLevel(library, level))
-              .toList(),
-        if (request.includePureServiceAreaBusinesses)
-          'pureServiceAreaBusinessesIncluded': true,
-        if (request.includeFutureOpeningBusinesses)
-          'futureOpeningBusinessesIncluded': true,
-        if (request.minRating != null) 'minRating': request.minRating,
-        if (request.openNow != null) 'openNow': request.openNow,
-        'rankPreference': _searchByTextRankPreference(
-          library,
-          request.rankPreference,
-        ),
-      };
+    final library = await _loadPlacesLibrary();
+    final placeCtor = library.getProperty('Place'.toJS) as JSFunction;
+    final requestMap = <String, Object?>{
+      'textQuery': request.textQuery,
+      'fields': request.fields.map(webPlaceFieldName).toList(),
+      if (request.languageCode != null) 'language': request.languageCode,
+      if (request.regionCode != null) 'region': request.regionCode,
+      if (request.includedType != null) 'includedType': request.includedType,
+      if (request.strictTypeFiltering) 'strictTypeFiltering': true,
+      if (request.locationBias != null)
+        'locationBias': request.locationBias!.area.toWebJson(),
+      if (request.locationRestriction != null)
+        'locationRestriction': request.locationRestriction!.area.toWebJson(),
+      if (request.pageSize != null) 'maxResultCount': request.pageSize,
+      if (request.pageSize == null && request.maxResultCount != null)
+        'maxResultCount': request.maxResultCount,
+      if (request.priceLevels.isNotEmpty)
+        'priceLevels': request.priceLevels
+            .map((level) => _webPriceLevel(library, level))
+            .toList(),
+      if (request.includePureServiceAreaBusinesses)
+        'pureServiceAreaBusinessesIncluded': true,
+      if (request.includeFutureOpeningBusinesses)
+        'futureOpeningBusinessesIncluded': true,
+      if (request.minRating != null) 'minRating': request.minRating,
+      if (request.openNow != null) 'openNow': request.openNow,
+      'rankPreference': _searchByTextRankPreference(
+        library,
+        request.rankPreference,
+      ),
+    };
 
-      final searchByText =
-          placeCtor.getProperty('searchByText'.toJS) as JSFunction;
-      final result =
-          await (searchByText.callAsFunction(placeCtor, requestMap.jsify()!)
-                  as JSPromise<JSAny?>)
-              .toDart;
+    final searchByText =
+        placeCtor.getProperty('searchByText'.toJS) as JSFunction;
+    final result =
+        await (searchByText.callAsFunction(placeCtor, requestMap.jsify()!)
+                as JSPromise<JSAny?>)
+            .toDart;
 
-      return _extractPlaceResults(
-        result: result as JSObject,
-        fields: request.fields,
-      );
-    } catch (error) {
-      if (!_shouldFallbackToHttp(error)) {
-        rethrow;
-      }
-      return _searchTextOverHttp(request, cancellationToken: cancellationToken);
-    }
+    return _extractPlaceResults(
+      result: result as JSObject,
+      fields: request.fields,
+    );
   }
 
   @override
@@ -491,58 +487,48 @@ class PlacesWebBackend implements PlacesBackend {
     NearbySearchRequest request, {
     PlacesCancellationToken? cancellationToken,
   }) async {
-    if (_usesHttpAsPrimary) {
+    if (_needsHttp(request.fields)) {
       return _searchNearbyOverHttp(
         request,
         cancellationToken: cancellationToken,
       );
     }
-    try {
-      final library = await _loadPlacesLibrary();
-      final placeCtor = library.getProperty('Place'.toJS) as JSFunction;
-      final requestMap = <String, Object?>{
-        'fields': request.fields.map(webPlaceFieldName).toList(),
-        'locationRestriction': request.locationRestriction.area.toWebJson(),
-        if (request.languageCode != null) 'language': request.languageCode,
-        if (request.regionCode != null) 'region': request.regionCode,
-        if (request.includedTypes.isNotEmpty)
-          'includedTypes': request.includedTypes,
-        if (request.excludedTypes.isNotEmpty)
-          'excludedTypes': request.excludedTypes,
-        if (request.includedPrimaryTypes.isNotEmpty)
-          'includedPrimaryTypes': request.includedPrimaryTypes,
-        if (request.excludedPrimaryTypes.isNotEmpty)
-          'excludedPrimaryTypes': request.excludedPrimaryTypes,
-        if (request.maxResultCount != null)
-          'maxResultCount': request.maxResultCount,
-        if (request.includeFutureOpeningBusinesses)
-          'futureOpeningBusinessesIncluded': true,
-        'rankPreference': _searchNearbyRankPreference(
-          library,
-          request.rankPreference,
-        ),
-      };
+    final library = await _loadPlacesLibrary();
+    final placeCtor = library.getProperty('Place'.toJS) as JSFunction;
+    final requestMap = <String, Object?>{
+      'fields': request.fields.map(webPlaceFieldName).toList(),
+      'locationRestriction': request.locationRestriction.area.toWebJson(),
+      if (request.languageCode != null) 'language': request.languageCode,
+      if (request.regionCode != null) 'region': request.regionCode,
+      if (request.includedTypes.isNotEmpty)
+        'includedTypes': request.includedTypes,
+      if (request.excludedTypes.isNotEmpty)
+        'excludedTypes': request.excludedTypes,
+      if (request.includedPrimaryTypes.isNotEmpty)
+        'includedPrimaryTypes': request.includedPrimaryTypes,
+      if (request.excludedPrimaryTypes.isNotEmpty)
+        'excludedPrimaryTypes': request.excludedPrimaryTypes,
+      if (request.maxResultCount != null)
+        'maxResultCount': request.maxResultCount,
+      if (request.includeFutureOpeningBusinesses)
+        'futureOpeningBusinessesIncluded': true,
+      'rankPreference': _searchNearbyRankPreference(
+        library,
+        request.rankPreference,
+      ),
+    };
 
-      final searchNearby =
-          placeCtor.getProperty('searchNearby'.toJS) as JSFunction;
-      final result =
-          await (searchNearby.callAsFunction(placeCtor, requestMap.jsify()!)
-                  as JSPromise<JSAny?>)
-              .toDart;
+    final searchNearby =
+        placeCtor.getProperty('searchNearby'.toJS) as JSFunction;
+    final result =
+        await (searchNearby.callAsFunction(placeCtor, requestMap.jsify()!)
+                as JSPromise<JSAny?>)
+            .toDart;
 
-      return _extractPlaceResults(
-        result: result as JSObject,
-        fields: request.fields,
-      );
-    } catch (error) {
-      if (!_shouldFallbackToHttp(error)) {
-        rethrow;
-      }
-      return _searchNearbyOverHttp(
-        request,
-        cancellationToken: cancellationToken,
-      );
-    }
+    return _extractPlaceResults(
+      result: result as JSObject,
+      fields: request.fields,
+    );
   }
 
   @override
@@ -940,8 +926,6 @@ class PlacesWebBackend implements PlacesBackend {
 
   bool _hasMethod(JSObject value, String property) => value.has(property);
 
-  bool _shouldFallbackToHttp(Object error) => shouldFallbackToHttp(error);
-
   Future<PlaceData> _fetchPlaceOverHttp(
     PlaceDetailsRequest request, {
     bool includeSessionToken = true,
@@ -963,16 +947,6 @@ class PlacesWebBackend implements PlacesBackend {
       cancellationToken: cancellationToken,
     );
     return PlaceData.fromJson(response);
-  }
-
-  Future<List<PlaceData>> _searchTextOverHttp(
-    TextSearchRequest request, {
-    PlacesCancellationToken? cancellationToken,
-  }) async {
-    return (await _searchTextPageOverHttp(
-      request,
-      cancellationToken: cancellationToken,
-    )).results;
   }
 
   Future<TextSearchPage> _searchTextPageOverHttp(
@@ -1265,27 +1239,3 @@ Uri mapsJavaScriptUri(String apiKey, PlacesWebVersionChannel channel) =>
       'libraries': 'places',
       'v': channel.name,
     });
-
-/// Whether a Maps JavaScript failure means "this field set is unsupported",
-/// which is the only case the HTTP fallback is meant to cover.
-///
-/// Google ships Maps JavaScript on a weekly channel and can reword these
-/// messages at any time. When that happens web users silently lose the
-/// fallback and get an opaque `javascript_failure` instead, so the match is
-/// deliberately broad and is pinned by a regression test against the wording
-/// Google uses today. If that test starts failing because Google reworded a
-/// message, widen this — never narrow it.
-@visibleForTesting
-bool shouldFallbackToHttp(Object error) {
-  final message = error.toString().toLowerCase();
-  if (message.contains('unknown field')) {
-    return true;
-  }
-  if (!message.contains('field')) {
-    return false;
-  }
-  return message.contains('invalidvalueerror') ||
-      message.contains('not a valid') ||
-      message.contains('unsupported') ||
-      message.contains('unexpected property');
-}

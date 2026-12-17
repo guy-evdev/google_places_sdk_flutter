@@ -8,7 +8,7 @@ import 'package:google_places_sdk_flutter/google_places_sdk_flutter.dart';
 import 'package:google_places_sdk_flutter/src/internal/backend.dart';
 import 'package:material_ui/material_ui.dart';
 
-class _FakeBackend implements PlacesBackend {
+base class _FakeBackend extends PlacesBackend {
   final List<AutocompleteSessionToken> endedSessions =
       <AutocompleteSessionToken>[];
   AutocompleteRequest? lastAutocompleteRequest;
@@ -143,7 +143,7 @@ class _RecordingNavigatorObserver extends NavigatorObserver {
   }
 }
 
-class _SlowDetailsBackend extends _FakeBackend {
+final class _SlowDetailsBackend extends _FakeBackend {
   final Completer<PlaceData> completer = Completer<PlaceData>();
   int fetchPlaceCount = 0;
 
@@ -157,7 +157,7 @@ class _SlowDetailsBackend extends _FakeBackend {
   }
 }
 
-class _SlowTimeZoneBackend extends _FakeBackend {
+final class _SlowTimeZoneBackend extends _FakeBackend {
   final Completer<PlaceTimeZoneData> completer = Completer<PlaceTimeZoneData>();
   int fetchTimeZoneCount = 0;
 
@@ -171,7 +171,7 @@ class _SlowTimeZoneBackend extends _FakeBackend {
   }
 }
 
-class _SlowAutocompleteBackend extends _FakeBackend {
+final class _SlowAutocompleteBackend extends _FakeBackend {
   final Completer<List<PlaceSuggestion>> completer =
       Completer<List<PlaceSuggestion>>();
   int autocompleteCount = 0;
@@ -186,7 +186,7 @@ class _SlowAutocompleteBackend extends _FakeBackend {
   }
 }
 
-class _DistanceBackend extends _FakeBackend {
+final class _DistanceBackend extends _FakeBackend {
   _DistanceBackend([this.meters = 1234]);
 
   final int meters;
@@ -211,7 +211,7 @@ class _DistanceBackend extends _FakeBackend {
   }
 }
 
-class _RetryBackend extends _FakeBackend {
+final class _RetryBackend extends _FakeBackend {
   int attempts = 0;
   final Completer<List<PlaceSuggestion>> firstAttempt =
       Completer<List<PlaceSuggestion>>();
@@ -240,7 +240,7 @@ class _RetryBackend extends _FakeBackend {
 }
 
 /// Answers the first autocomplete request at once and holds every later one.
-class _HoldsLaterSearchesBackend extends _FakeBackend {
+final class _HoldsLaterSearchesBackend extends _FakeBackend {
   int autocompleteCount = 0;
 
   @override
@@ -256,7 +256,7 @@ class _HoldsLaterSearchesBackend extends _FakeBackend {
 }
 
 /// Returns a place with a parsed address, as the default `address` fields do.
-class _AddressBackend extends _FakeBackend {
+final class _AddressBackend extends _FakeBackend {
   @override
   Future<PlaceData> fetchPlace(
     PlaceDetailsRequest request, {
@@ -273,7 +273,7 @@ class _AddressBackend extends _FakeBackend {
   );
 }
 
-class _EmptyBackend extends _FakeBackend {
+final class _EmptyBackend extends _FakeBackend {
   @override
   Future<List<PlaceSuggestion>> autocomplete(
     AutocompleteRequest request, {
@@ -1799,7 +1799,7 @@ void main() {
         await search(tester, fieldMode);
 
         expect(within(fieldMode, find.text('Coffee Lab')), findsWidgets);
-        expect(find.bySemanticsLabel('Powered by Google'), findsNothing);
+        expect(find.bySemanticsLabel('Google Maps'), findsNothing);
       });
 
       testWidgets('${fieldMode.name} honours suggestionBuilder', (
@@ -2319,7 +2319,7 @@ void main() {
         // Google's attribution is visible beside the results, above the
         // keyboard, before and after scrolling — never scrolled away.
         void expectAttributionVisible() => expect(
-          tester.getRect(find.bySemanticsLabel('Powered by Google')).bottom,
+          tester.getRect(find.bySemanticsLabel('Google Maps')).bottom,
           lessThanOrEqualTo(screen.height - keyboard),
         );
         expectAttributionVisible();
@@ -2536,7 +2536,7 @@ void main() {
     }
 
     Rect attributionRect(WidgetTester tester) =>
-        tester.getRect(find.bySemanticsLabel('Powered by Google'));
+        tester.getRect(find.bySemanticsLabel('Google Maps'));
 
     testWidgets('they cover the content below instead of pushing it down', (
       tester,
@@ -4653,7 +4653,7 @@ void main() {
       }
 
       Rect attribution(WidgetTester tester) =>
-          tester.getRect(find.bySemanticsLabel('Powered by Google'));
+          tester.getRect(find.bySemanticsLabel('Google Maps'));
 
       testWidgets('inline: the keyboard going away gives the results room', (
         tester,

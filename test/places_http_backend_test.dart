@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_places_sdk_flutter/google_places_sdk_flutter.dart';
 import 'package:google_places_sdk_flutter/src/internal/places_http_backend.dart';
@@ -86,6 +87,152 @@ void main() {
       sentRequest.headers['X-Android-Cert'],
       'BB:0D:AC:74:D3:21:E1:43:67:71:9B:62:91:AF:A1:66:6E:44:5D:75',
     );
+  });
+
+  // On web `.app` sends nothing, so the Android and iOS cases are VM-only;
+  // places_web_backend_test.dart asserts the web case.
+  group('a cross-platform identity', () {
+    const identity = PlacesApplicationIdentity.app(
+      android: (
+        packageName: 'com.example.places',
+        certificateSha1:
+            'bb:0d:ac:74:d3:21:e1:43:67:71:9b:62:91:af:a1:66:6e:44:5d:75',
+      ),
+      iosBundleId: 'com.example.places-app',
+    );
+    const identityHeaders = <String>[
+      'x-android-package',
+      'x-android-cert',
+      'x-ios-bundle-identifier',
+    ];
+
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    Future<Map<String, String>> sentHeaders({
+      PlacesProxyConfiguration? proxy,
+    }) async {
+      late http.Request sentRequest;
+      final backend = PlacesHttpBackend(
+        apiKey: 'api-key',
+        proxyConfiguration: proxy,
+        options: const PlacesClientOptions(applicationIdentity: identity),
+        httpClient: MockClient((request) async {
+          sentRequest = request;
+          return http.Response('{"places": []}', 200);
+        }),
+      );
+      await backend.searchText(const TextSearchRequest(textQuery: 'coffee'));
+      await backend.close();
+      return sentRequest.headers;
+    }
+
+    test('sends the Android headers on Android', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      final headers = await sentHeaders();
+      expect(headers['X-Android-Package'], 'com.example.places');
+      expect(
+        headers['X-Android-Cert'],
+        'BB:0D:AC:74:D3:21:E1:43:67:71:9B:62:91:AF:A1:66:6E:44:5D:75',
+      );
+      expect(headers, isNot(contains('X-Ios-Bundle-Identifier')));
+    }, skip: kIsWeb);
+
+    test('sends the iOS header on iOS', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final headers = await sentHeaders();
+      expect(headers['X-Ios-Bundle-Identifier'], 'com.example.places-app');
+      expect(headers, isNot(contains('X-Android-Package')));
+    }, skip: kIsWeb);
+
+    for (final platform in <TargetPlatform>[
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+      TargetPlatform.linux,
+    ]) {
+      test('sends nothing on ${platform.name}', () async {
+        debugDefaultTargetPlatformOverride = platform;
+        final headers = await sentHeaders();
+        expect(headers['X-Goog-Api-Key'], 'api-key');
+        for (final name in identityHeaders) {
+          expect(
+            headers.keys.map((k) => k.toLowerCase()),
+            isNot(contains(name)),
+          );
+        }
+      });
+    }
+
+    test('never reaches a proxy', () async {
+      for (final platform in <TargetPlatform>[
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+      ]) {
+        debugDefaultTargetPlatformOverride = platform;
+        final headers = await sentHeaders(
+          proxy: PlacesProxyConfiguration(
+            placesEndpoint: Uri.parse('https://proxy.example.test/v1'),
+          ),
+        );
+        for (final name in identityHeaders) {
+          expect(
+            headers.keys.map((k) => k.toLowerCase()),
+            isNot(contains(name)),
+          );
+        }
+      }
+    });
+
+    test('a bad half is rejected before any request on any platform', () {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      expect(
+        () => PlacesHttpBackend(
+          apiKey: 'api-key',
+          options: const PlacesClientOptions(
+            applicationIdentity: PlacesApplicationIdentity.app(
+              android: (
+                packageName: 'com.example.places',
+                certificateSha1:
+                    'BB:0D:AC:74:D3:21:E1:43:67:71:9B:62:91:AF:A1:66:6E:44:5D:75',
+              ),
+              iosBundleId: 'not a bundle id',
+            ),
+          ),
+          httpClient: MockClient((_) async => fail('no request expected')),
+        ),
+        throwsA(
+          isA<PlacesException>().having(
+            (error) => error.code,
+            'code',
+            'invalid_ios_bundle_identifier',
+          ),
+        ),
+      );
+    });
+  });
+
+  test('a single-platform identity never reaches a proxy', () async {
+    late http.Request sentRequest;
+    final backend = PlacesHttpBackend(
+      apiKey: 'api-key',
+      proxyConfiguration: PlacesProxyConfiguration(
+        placesEndpoint: Uri.parse('https://proxy.example.test/v1'),
+      ),
+      options: const PlacesClientOptions(
+        applicationIdentity: PlacesApplicationIdentity.android(
+          'com.example.places',
+          'BB:0D:AC:74:D3:21:E1:43:67:71:9B:62:91:AF:A1:66:6E:44:5D:75',
+        ),
+      ),
+      httpClient: MockClient((request) async {
+        sentRequest = request;
+        return http.Response('{"places": []}', 200);
+      }),
+    );
+
+    await backend.searchText(const TextSearchRequest(textQuery: 'coffee'));
+
+    expect(sentRequest.headers, isNot(contains('X-Android-Package')));
+    expect(sentRequest.headers, isNot(contains('X-Android-Cert')));
   });
 
   test('authenticated proxy requests never forward a Google key', () async {

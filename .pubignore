@@ -10,6 +10,7 @@ CLAUDE.md
 RELEASE_WORKFLOW.md
 ROADMAP.md
 ROADMAP_HISTORY.md
+research/
 pubspec.lock
 example/.dart_tool/
 example/build/

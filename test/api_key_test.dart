@@ -7,6 +7,7 @@ library;
 
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_places_sdk_flutter/google_places_sdk_flutter.dart';
 import 'package:google_places_sdk_flutter/src/internal/backend.dart';
@@ -46,7 +47,7 @@ class _RecordingHttpClient extends http.BaseClient {
   void close() => closed = true;
 }
 
-class _ClosingBackend implements PlacesBackend {
+final class _ClosingBackend extends PlacesBackend {
   bool closed = false;
 
   @override
@@ -54,9 +55,6 @@ class _ClosingBackend implements PlacesBackend {
 
   @override
   Future<void> endAutocompleteSession(AutocompleteSessionToken token) async {}
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 /// Runs [body] with every package-created HTTP client recorded in [clients].
@@ -70,6 +68,45 @@ Future<void> _withRecordedClients(
 });
 
 String? _keyOf(http.BaseRequest request) => request.headers['x-goog-api-key'];
+
+const _identity = PlacesApplicationIdentity.app(
+  android: (
+    packageName: 'com.example.places',
+    certificateSha1:
+        'bb:0d:ac:74:d3:21:e1:43:67:71:9b:62:91:af:a1:66:6e:44:5d:75',
+  ),
+  iosBundleId: 'com.example.places-app',
+);
+
+/// Android and iOS, the platforms on which [_identity] sends headers.
+final _mobile = TargetPlatformVariant(<TargetPlatform>{
+  TargetPlatform.android,
+  TargetPlatform.iOS,
+});
+
+/// Expects every request to carry [_identity]'s headers for the platform the
+/// test runs as.
+void _expectIdentity(Iterable<http.BaseRequest> requests) {
+  final expected = defaultTargetPlatform == TargetPlatform.android
+      ? const <String, String>{
+          'x-android-package': 'com.example.places',
+          'x-android-cert':
+              'BB:0D:AC:74:D3:21:E1:43:67:71:9B:62:91:AF:A1:66:6E:44:5D:75',
+        }
+      : const <String, String>{
+          'x-ios-bundle-identifier': 'com.example.places-app',
+        };
+  expect(requests, isNotEmpty);
+  for (final request in requests) {
+    final identityHeaders = <String, String>{
+      for (final MapEntry(:key, :value) in request.headers.entries)
+        if (key.toLowerCase().startsWith('x-android') ||
+            key.toLowerCase().startsWith('x-ios'))
+          key.toLowerCase(): value,
+    };
+    expect(identityHeaders, expected);
+  }
+}
 
 Future<void> _search(
   WidgetTester tester,
@@ -250,6 +287,183 @@ void main() {
     });
   });
 
+  group('applicationIdentity reaches every entry point', () {
+    for (final fieldMode in PlacesAutocompleteFieldMode.values) {
+      testWidgets('field, ${fieldMode.name} mode', variant: _mobile, (
+        tester,
+      ) async {
+        final clients = <_RecordingHttpClient>[];
+        await _withRecordedClients(clients, () async {
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: PlacesAutocompleteField(
+                  apiKey: 'key-1',
+                  applicationIdentity: _identity,
+                  fieldMode: fieldMode,
+                ),
+              ),
+            ),
+          );
+          var scope = find.byType(PlacesAutocompleteField);
+          if (fieldMode != PlacesAutocompleteFieldMode.inline) {
+            await tester.tap(find.byType(TextField));
+            await tester.pumpAndSettle();
+            scope = find.byType(PlacesAutocompleteOverlay);
+          }
+          await _search(tester, scope);
+          await tester.tap(find.text('Coffee Lab'));
+          await tester.pumpAndSettle();
+
+          // Suggestions and the details request both carry it.
+          final requests = clients.expand((client) => client.requests);
+          expect(requests, hasLength(2));
+          _expectIdentity(requests);
+          await tester.pumpWidget(const SizedBox());
+        });
+      });
+    }
+
+    for (final mode in PlacesAutocompleteOverlayMode.values) {
+      testWidgets('show(), ${mode.name} mode', variant: _mobile, (
+        tester,
+      ) async {
+        final clients = <_RecordingHttpClient>[];
+        await _withRecordedClients(clients, () async {
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => PlacesAutocompleteOverlay.show(
+                    context,
+                    apiKey: 'key-1',
+                    applicationIdentity: _identity,
+                    mode: mode,
+                  ),
+                  child: const Text('Pick'),
+                ),
+              ),
+            ),
+          );
+          await tester.tap(find.text('Pick'));
+          await tester.pumpAndSettle();
+          await _search(tester, find.byType(PlacesAutocompleteOverlay));
+          await tester.tap(find.text('Coffee Lab'));
+          await tester.pumpAndSettle();
+
+          _expectIdentity(clients.single.requests);
+        });
+      });
+    }
+
+    testWidgets('form field', variant: _mobile, (tester) async {
+      final clients = <_RecordingHttpClient>[];
+      await _withRecordedClients(clients, () async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Form(
+                child: PlacesAutocompleteFormField(
+                  apiKey: 'key-1',
+                  applicationIdentity: _identity,
+                ),
+              ),
+            ),
+          ),
+        );
+        await _search(tester, find.byType(PlacesAutocompleteFormField));
+
+        _expectIdentity(clients.single.requests);
+        await tester.pumpWidget(const SizedBox());
+      });
+    });
+
+    testWidgets('controller', variant: _mobile, (tester) async {
+      final clients = <_RecordingHttpClient>[];
+      await _withRecordedClients(clients, () async {
+        final controller = PlacesAutocompleteController(
+          apiKey: 'key-1',
+          applicationIdentity: _identity,
+        );
+        controller.textController.text = 'cof';
+        controller.search();
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pump();
+
+        _expectIdentity(clients.single.requests);
+        controller.dispose();
+      });
+    });
+
+    testWidgets('PlacePhotoView', variant: _mobile, (tester) async {
+      final clients = <_RecordingHttpClient>[];
+      await _withRecordedClients(clients, () async {
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: PlacePhotoView(
+              photo: PlacePhoto(name: 'places/place-1/photos/photo-1'),
+              apiKey: 'key-1',
+              applicationIdentity: _identity,
+              width: 10,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        _expectIdentity(clients.single.requests);
+        await tester.pumpWidget(const SizedBox());
+      });
+    });
+  });
+
+  testWidgets('a changed identity replaces the client; an equal one does not', (
+    tester,
+  ) async {
+    final clients = <_RecordingHttpClient>[];
+    await _withRecordedClients(clients, () async {
+      Widget field(PlacesApplicationIdentity identity) => MaterialApp(
+        home: Scaffold(
+          body: PlacesAutocompleteField(
+            apiKey: 'key-1',
+            applicationIdentity: identity,
+          ),
+        ),
+      );
+      Widget photo(PlacesApplicationIdentity identity) => MaterialApp(
+        home: PlacePhotoView(
+          photo: const PlacePhoto(name: 'places/place-1/photos/photo-1'),
+          apiKey: 'key-1',
+          applicationIdentity: identity,
+          width: 10,
+        ),
+      );
+      // Built at run time, so it is equal to _identity but not identical.
+      final equal = PlacesApplicationIdentity.app(
+        android: (
+          packageName: _identity.androidPackageName!,
+          certificateSha1: _identity.androidCertificateFingerprint!,
+        ),
+        iosBundleId: _identity.iosBundleIdentifier,
+      );
+      const other = PlacesApplicationIdentity.app(
+        iosBundleId: 'com.example.other',
+      );
+
+      for (final build in [field, photo]) {
+        clients.clear();
+        await tester.pumpWidget(build(_identity));
+        await tester.pumpWidget(build(equal));
+        expect(clients, hasLength(1), reason: 'an equal identity keeps it');
+
+        await tester.pumpWidget(build(other));
+        expect(clients, hasLength(2));
+        expect(clients.first.closed, isTrue);
+        await tester.pumpWidget(const SizedBox());
+        expect(clients.last.closed, isTrue);
+      }
+    });
+  });
+
   group('default selection requests exactly the Essentials address mask', () {
     // Literal field names, not PlaceFieldPresets.address: editing the preset
     // must fail this test rather than silently move every user's selections
@@ -392,6 +606,60 @@ void main() {
       );
       await expectLater(
         PlacesAutocompleteOverlay.show(context, client: client, apiKey: 'key'),
+        throwsAssertionError,
+      );
+    });
+  });
+
+  group('applicationIdentity is rejected next to client', () {
+    final client = PlacesClient.testing(
+      apiKey: 'test',
+      backend: _ClosingBackend(),
+    );
+
+    test('field, form field, overlay, controller and PlacePhotoView', () {
+      final controller = PlacesAutocompleteController();
+      addTearDown(controller.dispose);
+      for (final build in <Object Function()>[
+        () => PlacesAutocompleteField(
+          client: client,
+          applicationIdentity: _identity,
+        ),
+        () => PlacesAutocompleteFormField(
+          client: client,
+          applicationIdentity: _identity,
+        ),
+        () => PlacesAutocompleteOverlay(
+          client: client,
+          applicationIdentity: _identity,
+          controller: controller,
+          mode: PlacesAutocompleteOverlayMode.dialog,
+        ),
+        () => PlacesAutocompleteController(
+          client: client,
+          applicationIdentity: _identity,
+        ),
+        () => PlacesAutocompleteController(applicationIdentity: _identity),
+        () => PlacePhotoView(
+          photo: const PlacePhoto(name: 'places/place-1/photos/photo-1'),
+          client: client,
+          applicationIdentity: _identity,
+        ),
+      ]) {
+        expect(build, throwsAssertionError);
+      }
+    });
+
+    testWidgets('show()', (tester) async {
+      await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+      final context = tester.element(find.byType(SizedBox));
+
+      await expectLater(
+        PlacesAutocompleteOverlay.show(
+          context,
+          client: client,
+          applicationIdentity: _identity,
+        ),
         throwsAssertionError,
       );
     });

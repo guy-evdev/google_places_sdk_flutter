@@ -12,6 +12,7 @@
 /// - optional query predictions for autocomplete flows
 /// - autocomplete billing-session preservation through place selection
 /// - typed errors, request validation, deadlines, and HTTP ownership options
+/// - an offline `PlacesClient.fake` for tests, and a `PlacesTransport` seam
 /// - keyless authenticated proxy, mobile identity, and web fallback controls
 /// - Place Photos (New) media lookup and a [PlacePhotoView] widget
 /// - optional Google Time Zone API integration
@@ -39,6 +40,7 @@ export 'src/models/place_models.dart';
 export 'src/places_client.dart';
 export 'src/places_cancellation_token.dart';
 export 'src/places_client_options.dart';
+export 'src/places_transport.dart';
 export 'src/widgets/places_autocomplete_builders.dart';
 export 'src/widgets/places_autocomplete_field.dart';
 export 'src/widgets/places_autocomplete_form_field.dart';

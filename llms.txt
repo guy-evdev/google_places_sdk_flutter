@@ -64,9 +64,26 @@ Run with `flutter run --dart-define=GOOGLE_MAPS_API_KEY=...`.
 
 All four autocomplete surfaces (field, form field, overlay widget, `show()`) take **exactly one** of `apiKey:` (widget owns, replaces, and
 closes its client) or `client:` (caller owns a `PlacesClient`). Use `client:` to share a client,
-for `PlacesClient.proxy(...)`, or for an Android/iOS app-restricted key, which needs
-`PlacesClientOptions(applicationIdentity: PlacesApplicationIdentity.android(pkg, sha1))` or
-`.ios(bundleId)` — a client made from `apiKey:` sends no identity.
+for `PlacesClient.proxy(...)`, or for tests (`PlacesClient.fake`).
+
+App-restricted Android/iOS key: pass `applicationIdentity:` next to `apiKey:` (field, form field,
+overlay and `show()`, controller, `PlacePhotoView`; not with `client:` — there set
+`PlacesClientOptions(applicationIdentity: ...)`):
+
+```dart
+PlacesAutocompleteField(
+  apiKey: const String.fromEnvironment('GOOGLE_MAPS_API_KEY'), // one key per platform: --dart-define on each build
+  applicationIdentity: const PlacesApplicationIdentity.app(
+    android: (packageName: 'com.example.app', certificateSha1: 'AA:BB:CC:…'),
+    iosBundleId: 'com.example.app',
+  ),
+)
+```
+
+A key has one application restriction (Android, iOS or website), so each platform's build passes its own
+key. `.app` sends `X-Android-Package` + `X-Android-Cert` on Android, `X-Ios-Bundle-Identifier` on iOS,
+nothing on web and desktop (no error); supply at least one half. `.android(pkg, sha1)` / `.ios(id)`
+always send their header and throw on web. Never sent to a proxy.
 
 Common options (same names on all surfaces): `languageCode`, `regionCode`, `origin`
 (`PlaceCoordinates`, makes Google return straight-line distances), `locationBias` /
@@ -99,10 +116,10 @@ tag uses its base language, anything else gets English. Override with `strings:`
 only that string, the rest stay in the resolved language; `PlacesStrings(distanceUnits:
 PlacesDistanceUnits.metric)` forces km/m or mi/ft (default: by device region, imperial in US, GB, LR,
 MM; only shown when `origin` is set). Strings: `searchHint`, `loadingText`, `noResultsText`,
-`errorText`, `retryText`, `poweredByGoogleLabel`, `overlayTitle`, `closeLabel`, `clearLabel`,
+`errorText`, `retryText`, `poweredByGoogleLabel` (default "Google Maps", the logo's screen-reader label), `overlayTitle`, `closeLabel`, `clearLabel`,
 `placeSuggestionLabel`, `querySuggestionLabel`, `distanceUnitMeters`, `distanceUnitKilometers`,
 `distanceUnitMiles`, `distanceUnitFeet`, `selectionLoadingLabel`, `photoAttributionPrefix`,
-`viewOnGoogleMapsText`. `languageCode` sets Google's result language, not the widget's text. The
+`viewOnGoogleMapsText`, `resultsAvailableLabel`. Screen-reader announcements are automatic (`resultsAvailableLabel` when suggestions arrive, `noResultsText` when none; no code needed); dialog barrier: `DialogTheme.barrierColor` if set, else the scheme's scrim at 32 % (Material 3). `languageCode` sets Google's result language, not the widget's text; unset, the field, form field and `show()` send the app's language-region tag (`PlacesStrings.locale`, else the app's `Locale`; `zh_Hant_TW` is sent as `zh-Hant-TW`), a locale switch applies from the next request, `selectionLanguageCode` follows it. A headless controller or `PlacesClient` sends nothing unless given (Google picks: the browser's language on web, English elsewhere). The
 photo widgets take the same `strings:`.
 
 Builders — each gets one data object and reaches every mode:
@@ -195,6 +212,21 @@ Time zone, two ways: `PlaceField.timeZone` → `place.timeZone?.id` (`PlaceTimeZ
 `timeZoneName`, `rawOffset`, `dstOffset`, `timestamp`), from the separately billed Time Zone API,
 at `selectionTimeZoneAt` (default now).
 
+## Opening hours and business status
+
+`PlaceData.regularHours` / `currentHours` (and `regularSecondaryHours` / `currentSecondaryHours`)
+are `PlaceOpeningHours?`: `openNow`, `periods` (`PlaceOpeningHoursPeriod`: `open`, `close`; `close`
+null = always open; `PlaceOpeningHoursPoint`: `day` 0 = Sunday, `hour`, `minute`), `weekdayDescriptions`,
+`specialDays`, `nextOpenTime` / `nextCloseTime` (UTC). Request `PlaceField.regularOpeningHours` /
+`currentOpeningHours`. On web Maps JavaScript returns only `periods` and `weekdayDescriptions`.
+`PlaceData.businessStatusValue` is a `PlaceBusinessStatus?` (`operational`, `closedTemporarily`,
+`closedPermanently`, `futureOpening`, `unspecified`; `null` if unknown); request
+`PlaceField.businessStatus`.
+
+Response models have value `==`/`hashCode`; requests (`AutocompleteRequest`, `PlaceDetailsRequest`,
+`TextSearchRequest`, `NearbySearchRequest`, `TimeZoneRequest`, `PhotoMediaRequest`) have `copyWith`:
+omit a parameter to keep it, pass `null` to clear a nullable one.
+
 ## Field presets and billing
 
 - `PlaceFieldPresets.address` — default for widget `selectionFields`, `PlaceDetailsRequest`, and
@@ -209,9 +241,11 @@ at `selectionTimeZoneAt` (default now).
 - `PlaceFieldPresets.all` is every `PlaceField`, for exploring the data and admin tools only: it
   always bills Enterprise + Atmosphere, grows between package versions, and takes the HTTP path on
   web. Never use it for production autocomplete.
-- `PlaceField.entrances` and `navigationPoints` (Pro) are JSON views on `PlaceData`; not available
-  through the Maps JavaScript backend, so on web they fall back to HTTP (the fallback policy must
-  allow it).
+- `PlaceField.entrances` and `navigationPoints` (Pro) are JSON views on `PlaceData`.
+- Seven fields are not on Maps JavaScript — `name`, `googleMapsTypeLabel`, `movedPlace`, `movedPlaceId`,
+  `entrances`, `navigationPoints`, `darkIconBackgroundColor` — so on web a request with any of them goes
+  straight to HTTP (the fallback policy must allow it). `darkIconBackgroundColor` (Pro) is in `all`, not
+  in `recommended`.
 - `PlaceField.timeZone` and `utcOffsetMinutes` are Pro. `fetchTimeZoneOnSelection: true` instead
   calls the separately billed Time Zone API.
 - A details request above Essentials that ends an autocomplete session (the widgets' does) is billed
@@ -246,6 +280,54 @@ Every operation takes an optional `cancellationToken: PlacesCancellationToken()`
 `operation`, `method`, and `uri` (do not log the URI). It may not return `Content-Type`,
 `Content-Length`, `Host`, `X-Goog-Api-Key`, `X-Goog-FieldMask`, or `X-Goog-User-Project`.
 
+## Testing
+
+`PlacesClient.fake` needs no network or key and works on every platform, including web and Wasm. Imports: `material_ui` (`MaterialApp`, `Scaffold`, `TextField`), `flutter_test`, this package; in a legacy `package:flutter/material.dart` app find the field with `find.byType(EditableText)`.
+
+```dart
+testWidgets('picking a place returns its details', (tester) async {
+  PlaceSelection? picked;
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: PlacesAutocompleteField(
+          client: PlacesClient.fake(
+            places: const [
+              PlaceData(
+                id: 'central-park',
+                displayName: LocalizedText(text: 'Central Park'),
+                formattedAddress: 'New York, NY, USA',
+              ),
+            ],
+          ),
+          onSelection: (selection) => picked = selection,
+        ),
+      ),
+    ),
+  );
+  await tester.enterText(find.byType(TextField), 'central');
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Central Park'));
+  await tester.pumpAndSettle();
+  expect(picked?.place?.formattedAddress, 'New York, NY, USA');
+});
+```
+
+Typing lists places whose suggestion text contains the input (case-insensitive); `suggestions:`
+supplies your own rows. `fetchPlace` returns the whole place by id; an unknown id throws a
+`PlacesException` (`googleApi`, 404, `NOT_FOUND`). Photos, time zones and searches are unsupported
+(`fetchTimeZoneOnSelection: true` then errors on selection).
+
+Your own stack: `final class MyTransport extends PlacesTransport` (a `base` class: `implements` and
+mocking it are compile errors) and pass it to
+`PlacesClient.custom(transport: ..., ownership: PlacesTransportOwnership.caller)` (`.placesClient`
+makes `close()` close it). The widgets need `autocompleteSuggestions` and `fetchPlace`; operations
+not overridden throw `PlacesException` kind `configuration`, code
+`PlacesTransport.unsupportedOperationCode` (`'unsupported_operation'`). `autocomplete` and
+`searchText` default to `autocompleteSuggestions` / `searchTextPage`; `endAutocompleteSession` and
+`close` do nothing. A custom transport adds no credential (keep keys out of URIs) and on web replaces
+Maps JavaScript too. `PlacesClient.testing` is deprecated: use `fake` or `custom`.
+
 ## Apps not yet on material_ui
 
 Apps still on `package:flutter/material.dart` need no extra code; the widgets use `material_ui`'s
@@ -256,12 +338,26 @@ default theme there. A `decoration:` must still be `material_ui`'s `InputDecorat
 
 - Writing a full `PlacesStrings` per language — the eight bundles already exist; set `locale` or
   override single strings.
-- Expecting `PlacesStrings.locale` to change Google's result language — `languageCode` does.
+- Setting `languageCode` to the app's language on the widgets — they already send it (`PlacesStrings.locale`, else the
+  app's `Locale`). `PlacesClient` and a headless `PlacesAutocompleteController` do not: pass `languageCode` there.
+- Hiding the Google Maps logo (`showPoweredByGoogle: false`) when no Google map on screen shows it, or translating `poweredByGoogleLabel` — Google requires
+  the logo and the label "Google Maps"; a custom `suggestionsViewBuilder` must place `view.attribution` (the
+  logo, with its own clear space) in the same container as the results.
 - Passing both `apiKey:` and `client:`, or neither — a debug assertion fails.
 - Reading `place.displayName`, `rating`, or `photos` without requesting them — they are `null` or
   empty. Add them to `selectionFields` / `fields`.
-- Using `apiKey:` with an Android- or iOS-restricted key — Google rejects it; pass a `client:` with
-  `applicationIdentity`.
+- Using `apiKey:` with an Android- or iOS-restricted key and no identity — Google rejects it; pass
+  `applicationIdentity: PlacesApplicationIdentity.app(...)`. Do not switch on `Platform.isAndroid` or
+  build an own client just for this, do not combine it with `client:`, and do not use `.android` /
+  `.ios` in code that runs on web (they throw there; `.app` does not).
+- One API key restricted to both Android and iOS — not possible; one key per platform, same `.app` identity.
+- Passing `languageCode: Localizations.localeOf(context).languageCode` — the app's language and region is the
+  default now, and that form drops the region. A headless `PlacesAutocompleteController` sends only what it is
+  given: use `PlacesAutocompleteOptions(languageCode: ...)`.
+- Faking `http.Client` (or `PlacesClient.testing`) in tests — unsupported on web; use
+  `PlacesClient.fake` or `PlacesClient.custom`.
+- Assuming `place.currentHours` or `businessStatusValue` is filled without requesting
+  `PlaceField.currentOpeningHours` / `businessStatus`.
 - Building `decoration:` from `package:flutter/material.dart`'s `InputDecoration` — it must be
   `material_ui`'s.
 - A `fieldBuilder` field that never calls `field.onChanged` — nothing is searched.
@@ -300,5 +396,7 @@ default theme there. A `decoration:` must still be `material_ui`'s `InputDecorat
 - [Recipes](https://github.com/guy-evdev/google_places_sdk_flutter/blob/main/doc/recipes.md)
 - [API reference and defaults](https://github.com/guy-evdev/google_places_sdk_flutter/blob/main/doc/api_reference.md)
 - [Generated API docs](https://pub.dev/documentation/google_places_sdk_flutter/latest/)
+- [Costs](https://github.com/guy-evdev/google_places_sdk_flutter/blob/main/doc/costs.md)
+- [Coming from the legacy Places API](https://github.com/guy-evdev/google_places_sdk_flutter/blob/main/doc/coming_from_legacy_places_api.md)
 - [Security and transports](https://github.com/guy-evdev/google_places_sdk_flutter/blob/main/doc/security_and_transports.md)
 - [Migration guide](https://github.com/guy-evdev/google_places_sdk_flutter/blob/main/MIGRATION.md)
